@@ -16,8 +16,18 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm test
-      - run: npm audit --json
-        continue-on-error: true
+      - run: node --check desktop/main.cjs
+      - run: node --check server.mjs
+      - run: node --check public/app.js
+      - name: Dependency audit
+        shell: pwsh
+        run: |
+          npm audit --json | Out-File -Encoding utf8 audit.json
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dependency-Audit
+          path: audit.json
       - run: npm run build:windows -- --publish never
       - uses: actions/upload-artifact@v4
         with:
