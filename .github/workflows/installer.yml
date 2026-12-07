@@ -2,8 +2,8 @@ name: Windows installer
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['package.json','desktop/**','public/**','server.mjs','monitor.mjs','.github/workflows/installer.yml']
+    branches: [main, fix/device-identification]
+    paths: ['package.json','desktop/**','public/**','server.mjs','monitor.mjs','discovery.mjs','.github/workflows/installer.yml']
 permissions:
   contents: read
 jobs:
