@@ -13,3 +13,6 @@ Teste manual anterior confirmado pelo usuário: demo, expansão, autenticação 
 
 ## Etapa 04 — v0.2.1
 Dependências diretas atualizadas e fixadas: Electron 45.6.1 e electron-builder 26.18.0. Ícone de bandeja gerado por bitmap. Instalador x64 com nome padronizado e auditoria npm preservada como artefato separado. Build, auditoria e execução no Windows ainda não confirmados.
+
+## Etapa 05 — v0.3 preview
+Cliente web local somente leitura com token de sessão separado; HTTPS remoto opcional mediante certificado e configuração administrativa. Descoberta ICMP autorizada por faixa privada local, /24–/30, oito verificações concorrentes, seleção visual de resultados e testes de limites. Nenhum endereço real registrado. Pendente validação do build, GUI, configuração remota visual e correção RTT.
