@@ -1,7 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import {randomBytes} from 'node:crypto';
-import {localRanges,scanHosts,discover} from './discovery.mjs';
+import {localRanges,scanHosts,discover,identifyTargets} from './discovery.mjs';
 import path from 'node:path';
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {timingSafeEqual} from 'node:crypto';
@@ -14,7 +14,8 @@ let demo=process.env.INFRA_DEMO!=='0',targets=[],history=[],current=[],busy=fals
 if(desktop||!demo){if(token.length<24)throw Error('Missing local token');try{targets=JSON.parse(await readFile(config,'utf8')).map(validate);demo=false}catch(e){if(!desktop||e.code!=='ENOENT')throw e;demo=true}}
 if(targets.length>100)throw Error('Maximum 100 targets');
 if(!demo){await mkdir(data,{recursive:true});try{history=JSON.parse(await readFile(path.join(data,'history.json'),'utf8')).slice(-1000)}catch(e){if(e.code!=='ENOENT')throw e}}
-async function tick(){if(busy)return;busy=true;try{current=demo?[{name:'Demo gateway',group:'Demo',status:'online',ms:2},{name:'Demo server',group:'Demo',status:'online',ms:12},{name:'Demo workstation',group:'Demo',status:'offline',ms:null}]:await Promise.all(targets.map(probe));history.push({at:new Date().toISOString(),devices:current});history=history.slice(-1000);if(!demo){await mkdir(data,{recursive:true});await writeFile(path.join(data,'history.tmp'),JSON.stringify(history));await rename(path.join(data,'history.tmp'),path.join(data,'history.json'))}}finally{busy=false}}
+async function boundedProbes(list){const results=[];for(let i=0;i<list.length;i+=8)results.push(...await Promise.all(list.slice(i,i+8).map(probe)));return results}
+async function tick(){if(busy)return;busy=true;try{current=demo?[{name:'Demo gateway',group:'Demo',status:'online',ms:2},{name:'Demo server',group:'Demo',status:'online',ms:12},{name:'Demo workstation',group:'Demo',status:'offline',ms:null}]:await boundedProbes(targets);history.push({at:new Date().toISOString(),devices:current});history=history.slice(-1000);if(!demo){await mkdir(data,{recursive:true});await writeFile(path.join(data,'history.tmp'),JSON.stringify(history));await rename(path.join(data,'history.tmp'),path.join(data,'history.json'))}}finally{busy=false}}
 await tick();const timer=setInterval(()=>tick().catch(console.error),30000);timer.unref();
 function authorized(req){const a=Buffer.from(req.headers.authorization||''),b=Buffer.from('Bearer '+token);return (!desktop&&demo)||(token.length>=24&&a.length===b.length&&timingSafeEqual(a,b))}
 function viewer(req){const a=Buffer.from(req.headers.authorization||''),b=Buffer.from('Bearer '+webToken);return a.length===b.length&&timingSafeEqual(a,b)}
@@ -22,6 +23,7 @@ const assets={'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
 async function handler(req,res){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'");
 try{const p=new URL(req.url,'http://127.0.0.1').pathname;
 if(p.startsWith('/api/')){if(!authorized(req)&&!(viewer(req)&&req.method==='GET'&&['/api/status','/api/history'].includes(p))){res.writeHead(401).end();return}res.setHeader('Content-Type','application/json');
+if(p==='/api/identify'&&desktop&&req.method==='POST'){if(scanning){res.writeHead(409).end();return}scanning=true;try{return res.end(JSON.stringify(await identifyTargets(targets)))}finally{scanning=false}}
 if(p==='/api/networks'&&desktop&&req.method==='GET')return res.end(JSON.stringify(localRanges()));
 if(p==='/api/discover'&&desktop&&req.method==='POST'){if(scanning){res.writeHead(409).end();return}let body='';for await(const chunk of req){body+=chunk;if(body.length>1024){res.writeHead(413).end();return}}let cidr;try{const input=JSON.parse(body);if(input.confirm!==true)throw Error();cidr=input.cidr;scanHosts(cidr)}catch{res.writeHead(400).end(JSON.stringify({error:'Faixa inválida ou não autorizada'}));return}scanning=true;try{return res.end(JSON.stringify(await discover(cidr)))}finally{scanning=false}}
 if(req.method==='GET'){if(p==='/api/status')return res.end(JSON.stringify({demo,devices:current}));if(p==='/api/history')return res.end(JSON.stringify(history));if(p==='/api/config'&&desktop)return res.end(JSON.stringify(targets));}
