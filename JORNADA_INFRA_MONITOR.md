@@ -19,3 +19,6 @@ Cliente web local somente leitura com token de sessão separado; HTTPS remoto op
 
 ## Etapa 06 — v0.3.1
 Build e testes automatizados da v0.3.0 aprovados (workflow 47906354264). Adicionada resolução DNS reversa com timeout e fallback para IP. Nomes não são identificação verificada. Build da v0.3.1 e teste em rede real pendentes; HTTPS remoto ainda exige configuração administrativa.
+
+## Etapa 07 — v0.3.2
+Usuário confirmou funcionamento da descoberta. Removidas notificações nativas e IPC correspondente; adicionadas edição visual de nome/grupo e sugestões por DNS com MAC local quando disponível. Testes adicionados; build e GUI pendentes. Nenhum dado real da rede registrado.
