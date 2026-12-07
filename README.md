@@ -38,3 +38,6 @@ In Details, choose Abrir cliente Web for a local read-only browser session. The 
 
 ## v0.3.2 — Silent monitor and device labels
 Native popups removed. Discovery shows reverse DNS, Windows ARP MAC when available, and tentative category based on hostname. Edit names and groups from Details. MAC does not establish device type; no camera access or external vendor lookup. Existing configurations preserved.
+
+## RTT correction
+ICMP latency uses reply RTT instead of process duration. Existing targets can be enriched via Identificar equipamentos cadastrados; custom names are preserved. DNS and MAC may be unavailable; older history is unchanged.
