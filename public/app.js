@@ -13,8 +13,30 @@ $('expand').onclick=async()=>{$('details').hidden=!$('details').hidden;$('expand
 $('refresh').onclick=refresh;$('print').onclick=()=>window.print();for(const id of ['pin','hide','opacity','startup','quit'])$(id).onclick=()=>window.mini?.control(id);
 (async()=>{if(viewToken&&!window.mini){$('auth').hidden=true;$('details').hidden=false;$('expand').textContent='Recolher'}if(window.mini){token=await window.mini.auth();$('auth').hidden=true;$('controls').hidden=false;$('settings').hidden=false}await refresh();setInterval(refresh,10000);if(window.mini){try{await loadTargets();if(targets.length)identifyDevices(true)}catch(e){$('message').textContent='Identificação automática: '+e.message}}})().catch(e=>{$('message').textContent=e.message});
 
-async function loadRanges(){const ranges=await api('/api/networks');const select=$('range');select.replaceChildren();for(const r of ranges){const o=node(select,'option',r.address+' — '+r.suggested);o.value=r.suggested}if(!$('cidr').value)$('cidr').value=select.value}
-$('range').onchange=()=>{$('cidr').value=$('range').value;$('consent').checked=false};
+let networks=[];
+async function loadRanges(){
+ networks=await api('/api/networks');
+ const select=$('range'),previous=select.value;
+ select.replaceChildren();
+ for(const [i,r] of networks.entries()){
+  if(!r.blocks?.length)continue;
+  const o=node(select,'option',(r.virtual?'Virtual provável — ':'Interface — ')+r.name+' · '+r.cidr+' · IP '+r.address);o.value=String(i);
+ }
+ if([...select.options].some(o=>o.value===previous))select.value=previous;
+ updateBlocks();
+}
+function updateBlocks(){
+ const r=$('range').value===''?null:networks[Number($('range').value)],select=$('block');
+ select.replaceChildren();
+ $('consent').checked=false;
+ if(!r||!r.blocks?.length){$('cidr').value='';$('netinfo').textContent='Nenhuma faixa local elegível.';return}
+ for(const block of r.blocks){const o=node(select,'option',block);o.value=block}
+ select.value=r.suggested;
+ $('cidr').value=select.value;
+ $('netinfo').textContent='Rede real: '+r.cidr+' · '+r.blocks.length+' bloco(s) disponível(is). '+(r.virtual?'Interface possivelmente virtual. ':'')+'Verifique um bloco autorizado por vez.';
+}
+$('range').onchange=updateBlocks;
+$('block').onchange=()=>{$('cidr').value=$('block').value;$('consent').checked=false};
 $('cidr').oninput=()=>{$('consent').checked=false};
 $('scan').onsubmit=async e=>{e.preventDefault();if(!$('consent').checked)return;$('scanbtn').disabled=true;$('import').hidden=true;$('found').replaceChildren();$('scanstatus').textContent='Verificando faixa autorizada…';try{const found=await api('/api/discover',{method:'POST',body:JSON.stringify({cidr:$('cidr').value,confirm:true})});for(const f of found){const row=node($('found'),'label','', 'device');const cb=document.createElement('input');cb.type='checkbox';cb.value=f.host;cb.dataset.hostname=f.hostname||f.host;cb.dataset.suggestion=f.suggestion||'Não identificado';cb.disabled=targets.some(t=>t.host===f.host);row.append(cb,document.createTextNode((f.hostname?f.hostname+' · ':'')+f.host+(f.mac?' · MAC '+f.mac:'')+' · '+(f.suggestion||'Não identificado')+(cb.disabled?' — cadastrado':' — respondeu ao ICMP')))}$('scanstatus').textContent=found.length+' dispositivos responderam. Ausência de resposta não confirma desligamento.';$('import').hidden=!found.length}catch(e){$('scanstatus').textContent=e.message}finally{$('scanbtn').disabled=false;$('consent').checked=false}};
 $('import').onclick=async()=>{try{await loadTargets();const selected=[...$('found').querySelectorAll('input:checked')].map(x=>({host:x.value,name:x.dataset.hostname||x.value,suggestion:x.dataset.suggestion})).filter(item=>!targets.some(t=>t.host===item.host));if(targets.length+selected.length>100)throw Error('Limite de 100 dispositivos');if(!await save([...targets,...selected.map(item=>({name:item.name.slice(0,100),host:item.host,group:item.suggestion&&item.suggestion!=='Não identificado'?categoryGroup(item.suggestion):'Descobertos',type:'icmp'}))]))return;await identifyDevices(true);$('import').hidden=true;$('found').replaceChildren()}catch(e){$('scanstatus').textContent=e.message}};
