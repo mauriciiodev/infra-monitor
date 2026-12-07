@@ -11,16 +11,4 @@ export function parseNeighbors(output){const result=new Map();for(const line of 
 export function suggestCategory(name){const n=String(name||'').toLowerCase();if(/camera|camara|cftv|hikvision|dahua|ipcam/.test(n))return 'Câmera (sugestão)';if(/router|roteador|mikrotik|accesspoint|access-point|unifi|gateway/.test(n))return 'Rede (sugestão)';if(/desktop|notebook|laptop|workstation|lab-pc/.test(n))return 'Computador (sugestão)';if(/printer|impressora/.test(n))return 'Impressora (sugestão)';return 'Não identificado'}
 export async function discover(cidr){const hosts=scanHosts(cidr),found=[];let index=0;await Promise.all(Array.from({length:8},async()=>{while(index<hosts.length){const host=hosts[index++];const r=await probe({name:host,host,type:'icmp',group:'Descobertos'});if(r.status!=='offline'){let hostname=null;const resolver=new Resolver({timeout:800,tries:1});try{const names=await resolver.reverse(host);hostname=names[0]?.slice(0,253)||null}catch{}found.push({host,hostname,ms:r.ms})}}}));const neighbors=process.platform==='win32'?await new Promise(resolve=>execFile('arp',['-a'],{timeout:3000,windowsHide:true},(e,out)=>resolve(e?new Map():parseNeighbors(out)))):new Map();return found.map(f=>({...f,mac:neighbors.get(f.host)||null,suggestion:suggestCategory(f.hostname)})).sort((a,b)=>ip(a.host)-ip(b.host))}
 
-export async function identifyTargets(targets){
- const neighbors=process.platform==='win32'?await new Promise(resolve=>execFile('arp',['-a'],{timeout:3000,windowsHide:true},(e,out)=>resolve(e?new Map():parseNeighbors(out)))):new Map();
- const result=[];
- for(let i=0;i<targets.length;i+=8){
-  result.push(...await Promise.all(targets.slice(i,i+8).map(async t=>{
-   let hostname=null;try{const n=ip(t.host);if(privateIP(n)&&localRanges().some(r=>{const mask=ip(r.netmask);return ((n&mask)>>>0)===((ip(r.address)&mask)>>>0)})){const resolver=new Resolver({timeout:800,tries:1});const names=await resolver.reverse(t.host);hostname=names[0]?.slice(0,253)||null}}catch{}
-   return {host:t.host,hostname,mac:neighbors.get(t.host)||null,suggestion:suggestCategory(hostname)};
-  })));
- }
- return result;
-}
-
 export async function identifyTargets(targets){const ranges=localRanges();const eligible=targets.filter(t=>{try{const n=ip(t.host);return privateIP(n)&&ranges.some(r=>((n&ip(r.netmask))>>>0)===((ip(r.address)&ip(r.netmask))>>>0))}catch{return false}});const neighbors=process.platform==='win32'?await new Promise(resolve=>execFile('arp',['-a'],{timeout:3000,windowsHide:true},(e,out)=>resolve(e?new Map():parseNeighbors(out)))):new Map();const found=[];for(let i=0;i<eligible.length;i+=8){await Promise.all(eligible.slice(i,i+8).map(async t=>{let hostname=null;try{hostname=(await new Resolver({timeout:800,tries:1}).reverse(t.host))[0]?.slice(0,253)||null}catch{}found.push({host:t.host,hostname,mac:neighbors.get(t.host)||null,suggestion:suggestCategory(hostname)})}))}return found}
