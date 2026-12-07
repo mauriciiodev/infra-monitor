@@ -25,3 +25,6 @@ Usuário confirmou funcionamento da descoberta. Removidas notificações nativas
 
 ## Etapa 08 — v0.3.3
 Correção de identificação retroativa com DNS reverso e ARP local, preservando nomes personalizados. RTT extraído da resposta ICMP e monitoramento limitado a oito processos concorrentes. Fabricante por OUI ainda pendente; testes e instalador desta revisão não confirmados.
+
+## Correção v0.3.3
+RTT ICMP extraído da resposta do ping; concorrência limitada a oito; identificação de cadastrados com preservação de nomes personalizados. Conflito de edição reconciliado. Popups continuam desativados. Build e teste Windows pendentes.
