@@ -1,1 +1,1 @@
-const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('mini',{web:()=>ipcRenderer.invoke('web'),auth:()=>ipcRenderer.invoke('auth'),expand:v=>ipcRenderer.invoke('expand',v),control:v=>ipcRenderer.invoke('control',v),notify:v=>ipcRenderer.invoke('notify',v)});
+const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('mini',{web:()=>ipcRenderer.invoke('web'),auth:()=>ipcRenderer.invoke('auth'),expand:v=>ipcRenderer.invoke('expand',v),control:v=>ipcRenderer.invoke('control',v)});
