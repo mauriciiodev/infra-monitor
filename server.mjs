@@ -1,7 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import {randomBytes} from 'node:crypto';
-import {localRanges,scanHosts,discover,identifyTargets} from './discovery.mjs';
+import {localRanges,networkChoices,scanHosts,discover,identifyTargets} from './discovery.mjs';
 import path from 'node:path';
 import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {timingSafeEqual} from 'node:crypto';
@@ -23,9 +23,15 @@ const assets={'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
 async function handler(req,res){res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'");
 try{const p=new URL(req.url,'http://127.0.0.1').pathname;
 if(p.startsWith('/api/')){if(!authorized(req)&&!(viewer(req)&&req.method==='GET'&&['/api/status','/api/history'].includes(p))){res.writeHead(401).end();return}res.setHeader('Content-Type','application/json');
-if(p==='/api/identify'&&desktop&&req.method==='POST'){if(scanning){res.writeHead(409).end();return}scanning=true;try{return res.end(JSON.stringify(await identifyTargets(targets)))}finally{scanning=false}}
-if(p==='/api/networks'&&desktop&&req.method==='GET')return res.end(JSON.stringify(localRanges()));
-if(p==='/api/discover'&&desktop&&req.method==='POST'){if(scanning){res.writeHead(409).end();return}let body='';for await(const chunk of req){body+=chunk;if(body.length>1024){res.writeHead(413).end();return}}let cidr;try{const input=JSON.parse(body);if(input.confirm!==true)throw Error();cidr=input.cidr;scanHosts(cidr)}catch{res.writeHead(400).end(JSON.stringify({error:'Faixa inválida ou não autorizada'}));return}scanning=true;try{return res.end(JSON.stringify(await discover(cidr)))}finally{scanning=false}}
+if(p==='/api/identify'&&desktop&&req.method==='POST'){
+ if(scanning){res.writeHead(409).end();return}
+ let body='';for await(const chunk of req){body+=chunk;if(body.length>1024){res.writeHead(413).end();return}}
+ let options;try{const input=body?JSON.parse(body):{};options={announcements:input.announcements===true&&input.segmentAuthorized===true}}catch{res.writeHead(400).end();return}
+ if(scanning){res.writeHead(409).end();return}
+ scanning=true;try{return res.end(JSON.stringify(await identifyTargets(targets,options)))}finally{scanning=false}
+}
+if(p==='/api/networks'&&desktop&&req.method==='GET')return res.end(JSON.stringify(await networkChoices()));
+if(p==='/api/discover'&&desktop&&req.method==='POST'){if(scanning){res.writeHead(409).end();return}let body='';for await(const chunk of req){body+=chunk;if(body.length>1024){res.writeHead(413).end();return}}let cidr,options;try{const input=JSON.parse(body);if(input.confirm!==true)throw Error();cidr=input.cidr;const address=typeof input.interfaceAddress==='string'?input.interfaceAddress:null;const scope=address?localRanges().filter(r=>r.address===address):localRanges();scanHosts(cidr,scope);options={interfaceAddress:address,announcements:input.announcements===true&&input.segmentAuthorized===true&&Boolean(address)}}catch{res.writeHead(400).end(JSON.stringify({error:'Faixa inválida ou não autorizada'}));return}if(scanning){res.writeHead(409).end();return}scanning=true;try{return res.end(JSON.stringify(await discover(cidr,options)))}finally{scanning=false}}
 if(req.method==='GET'){if(p==='/api/status')return res.end(JSON.stringify({demo,devices:current}));if(p==='/api/history')return res.end(JSON.stringify(history));if(p==='/api/config'&&desktop)return res.end(JSON.stringify(targets));}
 if(p==='/api/config'&&desktop&&req.method==='PUT'){if(busy){res.writeHead(409).end(JSON.stringify({error:'Monitor ocupado; tente novamente'}));return}let body='';for await(const chunk of req){body+=chunk;if(body.length>65536){res.writeHead(413).end();return}}let next;try{next=JSON.parse(body);if(!Array.isArray(next)||next.length>100)throw Error();next=next.map(validate)}catch{res.writeHead(400).end(JSON.stringify({error:'Configuração inválida'}));return}
 if(busy){res.writeHead(409).end();return}busy=true;try{await writeFile(config+'.tmp',JSON.stringify(next,null,2));await rename(config+'.tmp',config);targets=next;if(demo)history=[];demo=false;current=[]}finally{busy=false}await tick();return res.end(JSON.stringify({ok:true}));}

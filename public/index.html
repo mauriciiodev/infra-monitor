@@ -1,1 +1,63 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Infra Monitor</title><link rel="stylesheet" href="style.css"><body><header>INFRA MONITOR <span id="mode"></span><span id="controls" hidden><button id="pin" title="Fixar">●</button><button id="hide" title="Ocultar">−</button></span></header><main><label id="auth">Token local <input id="token" type="password" autocomplete="off"></label><p id="message" role="status"></p><section id="summary"></section><button id="expand">Detalhes</button><button id="refresh">Atualizar</button><section id="details" hidden><h2>Dispositivos</h2><div id="devices"></div><section id="settings" hidden><h2>Configuração</h2><button id="web">Abrir cliente Web</button><p id="webinfo"></p><h2>Descobrir dispositivos</h2><form id="scan"><label>Faixa local autorizada <select id="range"></select></label><input id="cidr" placeholder="192.168.50.0/24" required><label><input type="checkbox" id="consent" required> Tenho autorização para verificar esta faixa</label><button id="scanbtn">Buscar dispositivos</button></form><p id="scanstatus" role="status"></p><div id="found"></div><button id="import" hidden>Adicionar selecionados</button><form id="add"><input id="name" placeholder="Nome" required maxlength="100"><input id="host" placeholder="IP ou host autorizado" required><input id="group" placeholder="Grupo"><select id="type"><option>icmp</option><option>tcp</option><option>http</option></select><input id="port" type="number" min="1" max="65535" placeholder="Porta"><button>Adicionar</button></form><button id="identify">Identificar automaticamente</button><p>O programa combina nome DNS e serviços de rede conhecidos. A categoria é uma estimativa: equipamentos que bloqueiam consultas podem permanecer sem identificação.</p><p id="identifystatus" role="status"></p><div id="targets"></div><form id="editform" hidden><h3>Editar dispositivo</h3><label>Nome <input id="editname" required maxlength="100"></label><label>Categoria ou grupo <input id="editgroup" list="categories" maxlength="100" required></label><datalist id="categories"><option value="Computador"><option value="Câmera"><option value="Roteador Wi-Fi"><option value="Access Point"><option value="Switch"><option value="Impressora"><option value="Servidor"><option value="Não identificado"></datalist><button>Salvar</button><button type="button" id="editcancel">Cancelar</button></form><button id="opacity">Transparência</button><button id="startup">Alternar início com Windows</button><button id="quit">Encerrar</button></section><button id="print">Imprimir relatório</button><h2>Histórico recente</h2><div id="history"></div></section></main><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Infra Monitor</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header class="titlebar">
+ <div class="brand"><span class="brand-mark" aria-hidden="true">▥</span><span>Infra Monitor <small>0.5.0</small></span><span class="mode" id="mode">LOCAL</span></div>
+ <div id="controls" hidden><button id="pin" title="Alternar sempre no topo" aria-label="Alternar sempre no topo">●</button><button id="hide" title="Ocultar" aria-label="Ocultar">−</button></div>
+</header>
+<main>
+ <label id="auth" class="field">Token local <input id="token" type="password" autocomplete="off"></label>
+ <div class="compact-label"><span class="pulse"></span><p id="message" role="status">Conectando ao monitor...</p></div>
+ <section id="summary" aria-label="Resumo"></section>
+ <div class="quick-actions"><button class="primary" id="expand">Abrir painel</button><button id="refresh">Atualizar</button></div>
+ <div id="details" hidden>
+  <nav id="nav" aria-label="Seções do aplicativo">
+   <button data-tab="dashboard" class="active" aria-current="page">Visão geral</button>
+   <button data-tab="discovery" class="desktop-only" hidden>Descoberta</button>
+   <button data-tab="inventory" class="desktop-only" hidden>Inventário</button>
+   <button data-tab="history">Histórico</button>
+   <button data-tab="settings" class="desktop-only" hidden>Configurações</button>
+  </nav>
+  <section data-panel="dashboard" id="dashboard" class="panel">
+   <div class="section-head"><div><h1>Dispositivos</h1><p class="muted">Acompanhe o que está respondendo na sua rede.</p></div><button id="identify" class="primary desktop-only" hidden>Identificar dispositivos</button></div>
+   <label class="checkline desktop-only" hidden><input type="checkbox" id="extended-identify"> Incluir descoberta ampliada (autorizo consultas em toda a rede local física).</label>
+   <p id="identifystatus" class="notice" role="status" hidden></p>
+   <div class="filters"><label class="field">Buscar <input id="search" type="search" placeholder="Nome, IP ou tipo"></label><label class="field">Disponibilidade <select id="statusfilter"><option value="">Todos</option><option value="online">Online</option><option value="offline">Sem resposta</option><option value="unstable">Instável</option><option value="pending">Aguardando</option></select></label><label class="field">Tipo <select id="typefilter"><option value="">Todos</option><option>Computador</option><option>Câmera</option><option>Roteador / Access Point</option><option>Equipamento de rede</option><option>Impressora</option><option>Servidor</option><option>Dispositivo multimídia</option><option>Outro</option><option>Não identificado</option></select></label></div>
+   <div id="devices" class="device-list"></div>
+   <p class="hint">Sem resposta significa que o teste configurado não obteve retorno. Tipos automáticos são estimativas. A descoberta ampliada pode ajudar quando equipamentos anunciam seus serviços, sem exigir acesso administrativo ao roteador.</p>
+  </section>
+  <section data-panel="discovery" class="panel" hidden>
+   <h1>Descobrir dispositivos</h1><p class="muted">Escolha uma rede autorizada. O monitor busca um bloco de cada vez.</p>
+   <form id="scan" class="surface">
+    <label class="field">1. Rede <select id="range" required></select></label>
+    <p id="netinfo" class="hint"></p>
+    <label class="field">2. Bloco de endereços <select id="block" required></select></label>
+    <details class="advanced"><summary>Opções avançadas</summary><label class="field">Faixa personalizada <input id="cidr" placeholder="192.168.50.0/24" required></label></details>
+    <label class="checkline"><input type="checkbox" id="consent" required> Tenho autorização para verificar esta faixa.</label>
+    <label class="checkline"><input type="checkbox" id="extended-scan"> Incluir anúncios locais de equipamentos (autorizo consultas em todo este segmento de rede).</label>
+    <button id="scanbtn" type="submit" class="primary">Buscar dispositivos</button>
+   </form>
+   <p id="scanstatus" class="notice" role="status" hidden></p>
+   <div id="found-actions" class="section-head" hidden><h2>Encontrados</h2><button id="selectall" type="button">Selecionar disponíveis</button></div>
+   <div id="found" class="device-list"></div><button id="import" class="primary" hidden>Adicionar selecionados</button>
+  </section>
+  <section data-panel="inventory" class="panel" hidden>
+   <div class="section-head"><div><h1>Inventário</h1><p class="muted">Gerencie nomes, categorias e dados técnicos.</p></div><button id="inventory-identify">Identificar dispositivos</button></div>
+   <details class="surface"><summary>Adicionar equipamento manualmente</summary>
+    <form id="add" class="form-grid"><label class="field">Nome <input id="name" required maxlength="100"></label><label class="field">IP ou host autorizado <input id="host" required></label><label class="field">Grupo <input id="group" maxlength="100" placeholder="Opcional"></label><label class="field">Tipo confirmado <select id="manualtype"></select></label>
+     <label class="field">Monitoramento <select id="type"><option value="icmp">Ping</option><option value="tcp">TCP</option><option value="http">HTTP</option></select></label><label class="field" id="portfield" hidden>Porta <input id="port" type="number" min="1" max="65535"></label><button type="submit" class="primary">Adicionar</button>
+    </form>
+   </details>
+   <form id="editform" class="surface form-grid" hidden><h2>Editar equipamento</h2><label class="field">Nome <input id="editname" required maxlength="100"></label><label class="field">Grupo <input id="editgroup" maxlength="100" required></label><label class="field">Tipo confirmado <select id="editmanualtype"></select></label><label class="field">Teste de disponibilidade <select id="editprobe"><option value="icmp">Ping</option><option value="tcp">TCP</option><option value="http">HTTP</option></select></label><label class="field" id="editportfield" hidden>Porta <input id="editport" type="number" min="1" max="65535"></label><div class="actions"><button class="primary">Salvar</button><button type="button" id="editcancel">Cancelar</button></div></form>
+   <label class="checkline desktop-only" hidden><input type="checkbox" id="extended-inventory"> Incluir descoberta ampliada (autorizo consultas em toda a rede local física).</label>
+   <p id="inventorystatus" class="notice" role="status" hidden></p>
+   <label class="field">Buscar no inventário <input id="inventorysearch" type="search" placeholder="Nome, IP ou tipo"></label>
+   <div id="targets" class="device-list"></div>
+  </section>
+  <section data-panel="history" class="panel" hidden><div class="section-head"><div><h1>Histórico recente</h1><p class="muted">Disponibilidade observada nas últimas verificações.</p></div><button id="print">Imprimir relatório</button></div><div id="history"></div></section>
+  <section data-panel="settings" class="panel" hidden><h1>Configurações</h1><div class="surface"><h2>Visualização</h2><p class="muted">Ajuste o mini monitor ou abra uma sessão web somente leitura.</p><div class="actions"><button id="web">Abrir painel web</button><button id="opacity">Alternar transparência</button></div><p id="webinfo" class="hint"></p></div><div class="surface"><h2>Aplicativo</h2><div class="actions"><button id="startup">Alternar início com Windows</button><button id="quit">Encerrar aplicativo</button></div><p class="hint">Infra Monitor 0.5.0 · versão de portfólio. Os dados são armazenados localmente.</p></div></section>
+ </div>
+</main>
+<script src="app.js"></script>
+</body></html>
