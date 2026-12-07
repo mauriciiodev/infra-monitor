@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {scanHosts,parseNeighbors,suggestCategory,classifyDevice,macInfo,parseGateways,enrichFingerprints} from '../discovery.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {scanHosts,parseNeighbors,suggestCategory,classifyDevice,macInfo,parseGateways,enrichFingerprints,describeRanges} from '../discovery.mjs';
 const ranges=[{address:'192.168.50.2',netmask:'255.255.255.0'}];
 test('bounded private subnet',()=>{assert.equal(scanHosts('192.168.50.0/24',ranges).length,254);assert.deepEqual(scanHosts('192.168.50.0/30',ranges),['192.168.50.1','192.168.50.2'])});
 test('reject broader or unrelated networks',()=>{for(const x of ['192.168.50.0/16','192.168.51.0/24','8.8.8.0/24','192.168.50.0/32'])assert.throws(()=>scanHosts(x,ranges))});
@@ -34,4 +34,28 @@ test('duplicate MAC is not manufacturer evidence',()=>{
 test('installed offline OUI database resolves known global prefix',()=>{
  const info=macInfo('00:50:56:12:34:56');
  assert.match(info.vendor||'',/VMware/i);
+});
+
+test('real /20 subnet and virtual interface are distinguished',()=>{
+ const ranges=describeRanges({'vEthernet (Default Switch)':[ {family:'IPv4',internal:false,address:'172.23.192.1',netmask:'255.255.240.0'}], Ethernet:[{family:'IPv4',internal:false,address:'172.30.2.59',netmask:'255.255.240.0'}]});
+ assert.equal(ranges[0].name,'Ethernet');
+ assert.equal(ranges[0].cidr,'172.30.0.0/20');
+ assert.equal(ranges[0].blocks.length,16);
+ assert.equal(ranges[0].suggested,'172.30.2.0/24');
+ assert.equal(ranges[1].virtual,true);
+ const actual=scanHosts('172.30.2.0/24',ranges);
+ assert.equal(actual.length,256);
+ assert.equal(actual[0],'172.30.2.0');
+ assert.equal(actual.at(-1),'172.30.2.255');
+ assert.equal(scanHosts('172.30.0.0/24',ranges)[0],'172.30.0.1');
+ assert.equal(scanHosts('172.30.15.0/24',ranges).at(-1),'172.30.15.254');
+ assert.throws(()=>scanHosts('172.30.16.0/24',ranges));
+ assert.throws(()=>scanHosts('172.30.0.0/20',ranges));
+ assert.throws(()=>scanHosts('192.168.1.0/24',ranges));
+});
+test('small subnets and malformed masks do not expand scope',()=>{
+ const ranges=describeRanges({Ethernet:[{family:'IPv4',address:'192.168.50.2',netmask:'255.255.255.252'}],bad:[{family:'IPv4',address:'10.1.2.3',netmask:'255.0.255.0'}]});
+ assert.equal(ranges.length,1);
+ assert.deepEqual(ranges[0].blocks,['192.168.50.0/30']);
+ assert.throws(()=>scanHosts('192.168.50.0/24',ranges));
 });
