@@ -1,6 +1,7 @@
 {
   "name": "infra-monitor",
-  "version": "0.1.0",
+  "productName": "Infra Monitor",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -19,10 +20,18 @@
     "files": [
       "desktop/**",
       "public/**",
+      "server.mjs",
+      "monitor.mjs",
       "package.json"
     ],
     "win": {
       "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
     }
   }
 }
