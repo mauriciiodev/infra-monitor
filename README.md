@@ -35,3 +35,6 @@ Download the installer artifact from the [Windows installer workflow](https://gi
 
 ## v0.3 preview: browser and discovery
 In Details, choose Abrir cliente Web for a local read-only browser session. The session link is confidential and expires when the app exits. Optional LAN HTTPS viewer requires administrator-provisioned trusted certificate/key and INFRA_TLS_CERT, INFRA_TLS_KEY, INFRA_WEB_BIND environment settings; remote setup is not yet graphical. Never expose the service to the internet. Discovery is desktop-only, explicitly authorized, private directly attached IPv4 ranges /24–/30, 8 concurrent ICMP probes, up to 254 addresses per scan. Select responding addresses to import (100 total targets). No response does not prove a device is offline; discovery does not identify OS or computer type. Ping measurements still include process overhead. Build and GUI validation pending.
+
+## v0.3.2 — Silent monitor and device labels
+Native popups removed. Discovery shows reverse DNS, Windows ARP MAC when available, and tentative category based on hostname. Edit names and groups from Details. MAC does not establish device type; no camera access or external vendor lookup. Existing configurations preserved.
