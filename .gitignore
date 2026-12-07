@@ -8,3 +8,5 @@ config.local.*
 reports/
 *.log
 *.sqlite*
+
+data/
