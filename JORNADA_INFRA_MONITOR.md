@@ -28,3 +28,6 @@ Correção de identificação retroativa com DNS reverso e ARP local, preservand
 
 ## Correção v0.3.3
 RTT ICMP extraído da resposta do ping; concorrência limitada a oito; identificação de cadastrados com preservação de nomes personalizados. Conflito de edição reconciliado. Popups continuam desativados. Build e teste Windows pendentes.
+
+### Correção do build 0.3.3
+Workflow 47913262908 falhou em npm test por declaração duplicada de identifyTargets. Função consolidada no commit 865254dd91c08897c2d3b291ad81382f21dc0648. Nova validação pendente.
