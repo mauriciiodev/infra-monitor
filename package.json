@@ -1,7 +1,7 @@
 {
   "name": "infra-monitor",
   "productName": "Infra Monitor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -12,8 +12,8 @@
     "build:windows": "electron-builder --win nsis"
   },
   "devDependencies": {
-    "electron": "^39.0.0",
-    "electron-builder": "^26.0.0"
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "dev.inframonitor.desktop",
@@ -25,13 +25,21 @@
       "package.json"
     ],
     "win": {
-      "target": "nsis"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
-    }
+    },
+    "artifactName": "Infra-Monitor-Setup-${version}.${ext}"
   }
 }
