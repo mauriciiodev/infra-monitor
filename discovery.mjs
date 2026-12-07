@@ -9,28 +9,50 @@ function privateIP(n){return (n>>>24)===10||(n>>>20)===0xac1||(n>>>16)===0xc0a8}
 export function localRanges(){return Object.values(networkInterfaces()).flat().filter(x=>x&&x.family==='IPv4'&&!x.internal&&privateIP(ip(x.address))).map(x=>({address:x.address,netmask:x.netmask,suggested:str(ip(x.address)&0xffffff00)+'/24'}))}
 export function scanHosts(cidr,ranges=localRanges()){const [address,prefix,...rest]=String(cidr).split('/');if(rest.length||!/^2[4-9]$|^30$/.test(prefix))throw Error('Use /24 até /30');const n=ip(address),size=2**(32-Number(prefix)),start=Math.floor(n/size)*size,end=start+size-1;if(!privateIP(start)||!privateIP(end)||!ranges.some(r=>{const mask=ip(r.netmask),base=(ip(r.address)&mask)>>>0;return ((start&mask)>>>0)===base&&((end&mask)>>>0)===base}))throw Error('Faixa fora da rede local privada');return Array.from({length:size-2},(_,i)=>str(start+i+1))}
 export function parseNeighbors(output){const result=new Map();for(const line of output.split(/\r?\n/)){const m=line.match(/^\s*(\d+\.\d+\.\d+\.\d+)\s+([\da-f]{2}(?:[:-][\da-f]{2}){5})\s/i);if(m)result.set(m[1],m[2].toUpperCase().replace(/-/g,':'))}return result}
-export function suggestCategory(name){const n=String(name||'').toLowerCase();if(/camera|camara|cftv|hikvision|dahua|ipcam/.test(n))return 'Câmera (sugestão)';if(/router|roteador|mikrotik|accesspoint|access-point|unifi|gateway/.test(n))return 'Rede (sugestão)';if(/desktop|notebook|laptop|workstation|lab-pc/.test(n))return 'Computador (sugestão)';if(/printer|impressora/.test(n))return 'Impressora (sugestão)';return 'Não identificado'}
+// DNS names are hints, not proof of a device's physical role.
+function virtualName(name){
+ return /(?:^|[.-])docker(?:[.-]|$)|(?:^|[.-])wsl(?:[.-]|$)|(?:^|[.-])host\.docker\.internal$/.test(name);
+}
+export function suggestCategory(name){
+ const n=String(name||'').toLowerCase().replace(/\.$/,'');
+ if(virtualName(n))return 'Não identificado';
+ if(/(?:^|[.-])(?:camera|camara|cftv|hikvision|dahua|ipcam|ipc)(?:[.-]|\d|$)/.test(n))return 'Câmera (sugestão)';
+ if(/(?:^|[.-])(?:router|roteador|mikrotik|accesspoint|access-point|unifi|gateway)(?:[.-]|\d|$)/.test(n))return 'Rede (sugestão)';
+ if(/(?:^|[.-])(?:pc|desktop|notebook|laptop|workstation|lab-pc|windows)(?:[.-]|\d|$)/.test(n))return 'Computador (sugestão)';
+ if(/(?:^|[.-])(?:printer|impressora)(?:[.-]|\d|$)/.test(n))return 'Impressora (sugestão)';
+ return 'Não identificado';
+}
 const FINGERPRINT_PORTS=[22,53,80,135,139,443,445,515,554,631,8000,8080,8291,8728,8729,9100,3389,34567,37777,5985];
-export function classifyDevice(hostname,openPorts=[]){
- const named=suggestCategory(hostname);
- if(named!=='Não identificado'){
-  const suggestion=named.replace(' (sugestão)','').replace(/^Rede$/,'Equipamento de rede');
-  return {suggestion,confidence:'Alta',evidence:[`Nome DNS: ${hostname}`]};
- }
+export function classifyDevice(hostname,openPorts=[],{isLocal=false}={}){
+ const n=String(hostname||'').toLowerCase().replace(/\.$/,'');
  const p=new Set(openPorts),has=(...ports)=>ports.some(x=>p.has(x));
- const evidence=openPorts.length?[`Portas TCP abertas: ${openPorts.join(', ')}`]:[];
- if(has(554,37777,34567)||(p.has(8000)&&has(80,443)))return {suggestion:'Câmera',confidence:'Alta',evidence};
- if(has(8291,8728,8729))return {suggestion:'Roteador / Access Point',confidence:'Alta',evidence};
- if(p.has(53)&&has(80,443,22))return {suggestion:'Roteador / Access Point',confidence:'Média',evidence};
- if(p.has(445)&&has(135,139,3389,5985))return {suggestion:'Computador',confidence:'Alta',evidence};
- if(has(9100,631,515))return {suggestion:'Impressora',confidence:'Alta',evidence};
- if(has(22)&&has(80,443,8080))return {suggestion:'Equipamento de rede',confidence:'Média',evidence};
- return {suggestion:'Não identificado',confidence:'Insuficiente',evidence};
+ const evidence=[];
+ if(hostname)evidence.push(`Nome DNS: ${hostname}`);
+ if(openPorts.length)evidence.push(`Portas TCP abertas: ${openPorts.join(', ')}`);
+ const result=(suggestion,confidence,reason)=>({suggestion,confidence,evidence:reason?[...evidence,reason]:evidence});
+ if(isLocal)return result('Computador','Alta','Endereço de interface do computador que executa o monitor');
+ if(virtualName(n))return result('Não identificado','Insuficiente','DNS de ambiente virtual; não identifica equipamento físico');
+ const named=suggestCategory(n).replace(' (sugestão)','').replace(/^Rede$/,'Roteador / Access Point');
+ const candidates=[];
+ const add=(type,reason,strong=false)=>candidates.push({type,reason,strong});
+ if(has(554,37777,34567))add('Câmera','Serviço compatível com vídeo IP; pode também ser gravador ou servidor',p.has(554)&&has(37777,34567));
+ if(has(8291,8728,8729))add('Roteador / Access Point','Serviço compatível com administração de roteador',p.has(8291)&&has(8728,8729));
+ else if(p.has(53)&&has(80,443,22))add('Roteador / Access Point','DNS e administração; também podem existir em servidores');
+ if(has(3389,5985)||(p.has(445)&&has(135,139)))add('Computador','Serviços compatíveis com computador Windows; pode ser servidor',p.has(445)&&has(135,139,3389,5985));
+ if(has(9100,631,515))add('Impressora','Serviço compatível com impressão',p.has(9100)&&has(631,515));
+ if(candidates.length>1)return result('Não identificado','Insuficiente','Serviços de categorias diferentes; classificação ambígua');
+ if(candidates.length===1){
+  const c=candidates[0];
+  if(named!=='Não identificado'&&named!==c.type)return result('Não identificado','Insuficiente','Nome DNS e serviços indicam categorias diferentes');
+  return result(c.type,c.strong||named===c.type?'Alta':'Média',c.reason);
+ }
+ if(named!=='Não identificado')return result(named,'Média','Sugestão baseada apenas no nome DNS');
+ return result('Não identificado','Insuficiente','Sem evidências específicas suficientes');
 }
 function tcpOpen(host,port,timeout=400){return new Promise(resolve=>{const socket=net.createConnection({host,port});let settled=false;const finish=value=>{if(settled)return;settled=true;socket.destroy();resolve(value)};socket.setTimeout(timeout);socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false));socket.once('timeout',()=>finish(false));})}
 async function fingerprintHost(host,hostname){
- const named=classifyDevice(hostname,[]);
- if(named.confidence==='Alta')return {...named,openPorts:[]};
+ const isLocal=localRanges().some(r=>r.address===host);
+ if(isLocal)return {...classifyDevice(hostname,[],{isLocal:true}),openPorts:[]};
  const results=await Promise.all(FINGERPRINT_PORTS.map(async port=>[port,await tcpOpen(host,port)]));
  const openPorts=results.filter(([,open])=>open).map(([port])=>port);
  return {...classifyDevice(hostname,openPorts),openPorts};
