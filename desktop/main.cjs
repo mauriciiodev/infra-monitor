@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,Menu,dialog,Tray,nativeImage,Notification,shell}=require('electron');
+const {app,BrowserWindow,ipcMain,Menu,dialog,Tray,nativeImage,shell}=require('electron');
 const fs=require('node:fs');const path=require('node:path');const {randomBytes}=require('node:crypto');const {pathToFileURL}=require('node:url');
 let win,tray,server,quitting=false;const token=randomBytes(32).toString('hex');
 if(!app.requestSingleInstanceLock())app.quit();else{
@@ -20,7 +20,6 @@ app.whenReady().then(async()=>{
  ipcMain.handle('expand',(e,v)=>{if(trusted(e)&&typeof v==='boolean')win.setSize(v?900:340,v?720:310)});
  ipcMain.handle('control',(e,v)=>{if(!trusted(e))return;if(v==='hide')win.hide();if(v==='pin')win.setAlwaysOnTop(!win.isAlwaysOnTop());if(v==='opacity')win.setOpacity(win.getOpacity()===1?.85:1);if(v==='quit')app.quit();if(v==='startup'&&app.isPackaged)app.setLoginItemSettings({openAtLogin:!app.getLoginItemSettings().openAtLogin});});
  ipcMain.handle('web',async e=>{if(!trusted(e))return;await shell.openExternal(origin+'/#view='+mod.webToken);return mod.remoteServer?.listening?'https://'+process.env.INFRA_WEB_BIND+':8443/#view='+mod.webToken:null});
- ipcMain.handle('notify',(e,v)=>{if(trusted(e)&&typeof v==='string'&&v.length<=200&&Notification.isSupported())new Notification({title:'Infra Monitor',body:v}).show()});
  const pixels=Buffer.alloc(16*16*4);for(let y=0;y<16;y++)for(let x=0;x<16;x++){const i=(y*16+x)*4;pixels[i]=220;pixels[i+1]=160;pixels[i+2]=45;pixels[i+3]=(x>1&&x<14&&y>1&&y<14)?255:0}const icon=nativeImage.createFromBitmap(pixels,{width:16,height:16});
  tray=new Tray(icon);tray.setToolTip('Infra Monitor');tray.setContextMenu(Menu.buildFromTemplate([{label:'Abrir',click:()=>win.show()},{label:'Sair',click:()=>app.quit()}]));tray.on('double-click',()=>win.show());
  win.on('close',e=>{try{fs.writeFileSync(boundsFile,JSON.stringify(win.getBounds()))}catch{}if(!quitting){e.preventDefault();win.hide()}});
