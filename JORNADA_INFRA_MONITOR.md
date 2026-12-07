@@ -22,3 +22,6 @@ Build e testes automatizados da v0.3.0 aprovados (workflow 47906354264). Adicion
 
 ## Etapa 07 — v0.3.2
 Usuário confirmou funcionamento da descoberta. Removidas notificações nativas e IPC correspondente; adicionadas edição visual de nome/grupo e sugestões por DNS com MAC local quando disponível. Testes adicionados; build e GUI pendentes. Nenhum dado real da rede registrado.
+
+## Etapa 08 — v0.3.3
+Correção de identificação retroativa com DNS reverso e ARP local, preservando nomes personalizados. RTT extraído da resposta ICMP e monitoramento limitado a oito processos concorrentes. Fabricante por OUI ainda pendente; testes e instalador desta revisão não confirmados.
