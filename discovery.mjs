@@ -1,5 +1,7 @@
 import {execFile} from 'node:child_process';
 import net from 'node:net';
+import http from 'node:http';
+import https from 'node:https';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 let vendorLookup=null;
@@ -81,17 +83,60 @@ export function parseGateways(output){
  }
  return out;
 }
+export function parseDefaultRoutes(output){
+ const out=new Set();
+ for(const line of String(output).split(/\r?\n/)){
+  const m=line.match(/^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+\.\d+\.\d+\.\d+)\s+\d+\s*$/);
+  if(m)try{if(privateIP(ip(m[1])))out.add(m[1])}catch{}
+ }
+ return out;
+}
 async function localGateways(){
  if(process.platform!=='win32')return new Set();
+ const routes=await new Promise(resolve=>execFile('route.exe',['print','-4'],{timeout:4000,windowsHide:true},(e,out)=>resolve(e?new Set():parseDefaultRoutes(out))));
+ if(routes.size)return routes;
  return new Promise(resolve=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command','Get-NetIPConfiguration | ForEach-Object { $_.IPv4DefaultGateway.NextHop }'],{timeout:8000,windowsHide:true},(e,out)=>resolve(e?new Set():parseGateways(out))));
+}
+export async function networkChoices(){
+ const ranges=localRanges(),gateways=await localGateways();
+ return ranges.map(r=>({...r,defaultRoute:[...gateways].some(g=>{const s=subnet(r.address,r.netmask);return ip(g)>=s.start&&ip(g)<=s.end})})).sort((a,b)=>Number(a.virtual)-Number(b.virtual)||Number(b.defaultRoute)-Number(a.defaultRoute));
 }
 function vendorCategory(vendor){
  const v=String(vendor||'');
  if(/hikvision|dahua|axis communications|vivotek|reolink/i.test(v))return 'Câmera';
- if(/mikrotik|ubiquiti|tp-link|netgear/i.test(v))return 'Roteador / Access Point';
+ if(/mikrotik|routerboard|ubiquiti|tp[ -]?link|netgear|d-link/i.test(v))return 'Roteador / Access Point';
  return 'Não identificado';
 }
-export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=false,vendor=null,macReason=null}={}){
+export function extractTitle(html){
+ const m=String(html).match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
+ return m?m[1].replace(/<[^>]*>/g,' ').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,120):null;
+}
+function productType(title){
+ const t=String(title||'');
+ if(/\b(?:routeros|routerboard|webfig|mikrotik|unifi|airmax)\b/i.test(t)||/\b(?:tp[ -]?link|d-link|netgear)\b.*\b(?:router|access point|roteador)\b/i.test(t))return 'Roteador / Access Point';
+ if(/\b(?:ip camera|network camera|ipcam|hikvision|dahua|vivotek|reolink)\b/i.test(t))return 'Câmera';
+ if(/\b(?:printer|impressora)\b/i.test(t))return 'Impressora';
+ return 'Não identificado';
+}
+// Bounded local read-only hints. No redirects, credentials or certificate bypass.
+function readTitle(host,port){
+ return new Promise(resolve=>{
+  let req,done=false,body='',timer;
+  const finish=value=>{if(done)return;done=true;clearTimeout(timer);req?.destroy();resolve(value)};
+  try{
+   if(!privateIP(ip(host)))return finish(null);
+   timer=setTimeout(()=>finish(null),1500);
+   req=(port===443?https:http).get({host,port,path:'/',headers:{Accept:'text/html','User-Agent':'InfraMonitor/0.4'},timeout:1200},res=>{
+    if(res.statusCode!==200||!String(res.headers['content-type']||'').includes('text/html')){res.destroy();return finish(null)}
+    res.setEncoding('utf8');
+    res.on('data',chunk=>{body=(body+chunk).slice(0,8192);const title=extractTitle(body);if(title||body.length>=8192){finish(title);res.destroy()}});
+    res.on('end',()=>finish(extractTitle(body)));res.on('error',()=>finish(null));
+   });
+   req.on('timeout',()=>finish(null));req.on('error',()=>finish(null));
+  }catch{finish(null)}
+ });
+}
+export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=false,vendor=null,macReason=null,webTitles=[]}={}){
  const n=String(hostname||'').toLowerCase().replace(/\.$/,'');
  const p=new Set(openPorts),has=(...ports)=>ports.some(x=>p.has(x));
  const evidence=[];
@@ -99,6 +144,8 @@ export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=fa
  if(vendor)evidence.push(`Fabricante do MAC: ${vendor} (não confirma o tipo)`);
  if(macReason)evidence.push(macReason);
  if(openPorts.length)evidence.push(`Portas TCP abertas: ${openPorts.join(', ')}`);
+ const webTypes=[...new Set(webTitles.map(productType).filter(t=>t!=='Não identificado'))];
+ for(const title of webTitles)if(productType(title)!=='Não identificado')evidence.push(`Interface web: ${title}`);
  const result=(suggestion,confidence,reason)=>({suggestion,confidence,evidence:reason?[...evidence,reason]:evidence});
  if(isLocal)return result('Computador','Alta','Endereço de interface do computador que executa o monitor');
  if(isGateway)return result('Roteador / Access Point','Alta','Gateway IPv4 configurado no Windows; indica a função de rede, não o modelo físico');
@@ -111,6 +158,12 @@ export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=fa
  else if(p.has(53)&&has(80,443,22))add('Roteador / Access Point','DNS e administração; também podem existir em servidores');
  if(has(3389,5985)||(p.has(445)&&has(135,139)))add('Computador','Serviços compatíveis com computador Windows; pode ser servidor',p.has(445)&&has(135,139,3389,5985));
  if(has(9100,631,515))add('Impressora','Serviço compatível com impressão',p.has(9100)&&has(631,515));
+ if(webTypes.length>1)return result('Não identificado','Insuficiente','Interfaces web indicam categorias diferentes');
+ if(webTypes.length===1){
+  const web=webTypes[0];
+  if((named!=='Não identificado'&&named!==web)||candidates.some(c=>c.type!==web))return result('Não identificado','Insuficiente','Interface web e outras evidências são conflitantes');
+  return result(web,candidates.some(c=>c.type===web)||vendorCategory(vendor)===web?'Alta':'Média','Interface web contém nome de produto compatível');
+ }
  if(candidates.length>1)return result('Não identificado','Insuficiente','Serviços de categorias diferentes; classificação ambígua');
  if(candidates.length===1){
   const c=candidates[0];
@@ -129,7 +182,9 @@ async function fingerprintHost(host,hostname){
  if(isLocal)return {isLocal,openPorts:[]};
  const results=await Promise.all(FINGERPRINT_PORTS.map(async port=>[port,await tcpOpen(host,port)]));
  const openPorts=results.filter(([,open])=>open).map(([port])=>port);
- return {isLocal,openPorts};
+ const webPorts=[80,443,8080,8000].filter(p=>openPorts.includes(p)).slice(0,2);
+ const webTitles=(await Promise.all(webPorts.map(p=>readTitle(host,p)))).filter(Boolean);
+ return {isLocal,openPorts,webTitles};
 }
 export function enrichFingerprints(found,neighbors,gateways){
  const counts=new Map();
@@ -137,8 +192,8 @@ export function enrichFingerprints(found,neighbors,gateways){
  return found.map(f=>{
   const mac=neighbors.get(f.host)||null;
   const {vendor,reason}=macInfo(mac,{shared:(counts.get(mac)||0)>1});
-  const {isLocal,openPorts,...base}=f;
-  return {...base,mac,openPorts,...classifyDevice(f.hostname,openPorts,{isLocal,isGateway:gateways.has(f.host),vendor,macReason:reason})};
+  const {isLocal,openPorts,webTitles=[],...base}=f;
+  return {...base,mac,vendor,openPorts,...classifyDevice(f.hostname,openPorts,{isLocal,isGateway:gateways.has(f.host),vendor,macReason:reason,webTitles})};
  });
 }
 async function resolveHostname(host){try{return (await new Resolver({timeout:800,tries:1}).reverse(host))[0]?.slice(0,253)||null}catch{return null}}
@@ -146,10 +201,14 @@ async function neighborsMap(){return process.platform==='win32'?await new Promis
 export async function discover(cidr){
  const hosts=scanHosts(cidr),found=[];let index=0;
  await Promise.all(Array.from({length:8},async()=>{while(index<hosts.length){const host=hosts[index++],r=await probe({name:host,host,type:'icmp',group:'Descobertos'});if(r.status!=='offline')found.push({host,hostname:await resolveHostname(host),ms:r.ms})}}));
+ const [initialNeighbors,gateways]=await Promise.all([neighborsMap(),localGateways()]);
+ const seen=new Set(found.map(f=>f.host));
+ const candidates=[...found.map(f=>({...f,via:'icmp'})),...hosts.filter(h=>!seen.has(h)&&initialNeighbors.has(h)).map(host=>({host,hostname:null,ms:null,via:'tcp'}))];
  const enriched=[];
- for(let i=0;i<found.length;i+=4)enriched.push(...await Promise.all(found.slice(i,i+4).map(async f=>({...f,...await fingerprintHost(f.host,f.hostname)}))));
- const [neighbors,gateways]=await Promise.all([neighborsMap(),localGateways()]);
- return enrichFingerprints(enriched,neighbors,gateways).sort((a,b)=>ip(a.host)-ip(b.host));
+ for(let i=0;i<candidates.length;i+=4)enriched.push(...await Promise.all(candidates.slice(i,i+4).map(async f=>({...f,hostname:f.hostname||await resolveHostname(f.host),...await fingerprintHost(f.host,f.hostname)}))));
+ const confirmed=enriched.filter(f=>f.via==='icmp'||f.openPorts.length);
+ const neighbors=await neighborsMap();
+ return enrichFingerprints(confirmed,neighbors,gateways).sort((a,b)=>ip(a.host)-ip(b.host));
 }
 export async function identifyTargets(targets){
  const ranges=localRanges();

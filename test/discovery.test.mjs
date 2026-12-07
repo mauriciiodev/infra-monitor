@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {scanHosts,parseNeighbors,suggestCategory,classifyDevice,macInfo,parseGateways,enrichFingerprints,describeRanges} from '../discovery.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {scanHosts,parseNeighbors,suggestCategory,classifyDevice,macInfo,parseGateways,enrichFingerprints,describeRanges,parseDefaultRoutes,extractTitle} from '../discovery.mjs';
 const ranges=[{address:'192.168.50.2',netmask:'255.255.255.0'}];
 test('bounded private subnet',()=>{assert.equal(scanHosts('192.168.50.0/24',ranges).length,254);assert.deepEqual(scanHosts('192.168.50.0/30',ranges),['192.168.50.1','192.168.50.2'])});
 test('reject broader or unrelated networks',()=>{for(const x of ['192.168.50.0/16','192.168.51.0/24','8.8.8.0/24','192.168.50.0/32'])assert.throws(()=>scanHosts(x,ranges))});
@@ -58,4 +58,17 @@ test('small subnets and malformed masks do not expand scope',()=>{
  assert.equal(ranges.length,1);
  assert.deepEqual(ranges[0].blocks,['192.168.50.0/30']);
  assert.throws(()=>scanHosts('192.168.50.0/24',ranges));
+});
+
+test('localized Windows default route and RouterBOARD manufacturer',()=>{
+ assert.deepEqual([...parseDefaultRoutes('  0.0.0.0  0.0.0.0  172.30.0.1  172.30.2.59  25\r\n  172.30.0.0  255.255.240.0  No vínculo  172.30.2.59  281')],['172.30.0.1']);
+ assert.equal(classifyDevice(null,[],{vendor:'Routerboard.com'}).suggestion,'Roteador / Access Point');
+ assert.equal(classifyDevice(null,[],{isGateway:true}).confidence,'Alta');
+});
+test('only product-specific web hints classify; conflicting signals are unknown',()=>{
+ assert.equal(extractTitle('<html><title> MikroTik RouterOS </title></html>'),'MikroTik RouterOS');
+ assert.equal(classifyDevice(null,[80],{webTitles:['MikroTik RouterOS']}).suggestion,'Roteador / Access Point');
+ assert.equal(classifyDevice(null,[80],{webTitles:['Hikvision IP Camera']}).suggestion,'Câmera');
+ assert.equal(classifyDevice(null,[80],{webTitles:['Login']}).suggestion,'Não identificado');
+ assert.equal(classifyDevice(null,[80,445,3389],{webTitles:['IP Camera']}).suggestion,'Não identificado');
 });

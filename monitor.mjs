@@ -26,5 +26,5 @@ export async function probe(t){
  if(t.type==='icmp'){const windows=process.platform==='win32';const result=await new Promise(resolve=>execFile('ping',windows?['-n','1','-w','2000',t.host]:['-c','1','-W','2',t.host],{timeout:5000,windowsHide:true},(e,out)=>resolve(parsePing(out,windows))));ok=result.ok;icmpMs=result.ms;}
  }catch{}
  const ms=ok?(t.type==='icmp'?icmpMs:Math.round(performance.now()-start)):null;
- return {host:t.host,name:t.name,group:t.group||'Default',type:t.type,suggestion:t.suggestion||'Não identificado',confidence:t.confidence||'Insuficiente',status:!ok?'offline':ms>150?'unstable':'online',ms,at:new Date().toISOString()};
+ return {host:t.host,name:t.name,group:t.group||'Default',type:t.type,manualCategory:t.manualCategory||null,suggestion:t.suggestion||'Não identificado',confidence:t.confidence||'Insuficiente',status:!ok?'offline':ms>150?'unstable':'online',ms,at:new Date().toISOString()};
 }
