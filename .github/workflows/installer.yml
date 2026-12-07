@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, fix/device-identification]
-    paths: ['package.json','desktop/**','public/**','server.mjs','monitor.mjs','discovery.mjs','.github/workflows/installer.yml']
+    paths: ['package.json','desktop/**','public/**','server.mjs','monitor.mjs','discovery.mjs','local-discovery.mjs','.github/workflows/installer.yml']
 permissions:
   contents: read
 jobs:

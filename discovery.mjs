@@ -9,6 +9,7 @@ try{vendorLookup=require('mac-oui-lookup').getVendor}catch{}
 import {Resolver} from 'node:dns/promises';
 import {networkInterfaces} from 'node:os';
 import {probe} from './monitor.mjs';
+import {queryNetbios,localAnnouncements,mergeHints} from './local-discovery.mjs';
 function ip(s){if(typeof s!=='string'||!/^\d{1,3}(\.\d{1,3}){3}$/.test(s))throw Error('IPv4 inválido');const a=s.split('.').map(Number);if(a.some(n=>n>255))throw Error('IPv4 inválido');return a.reduce((n,b)=>(n*256+b)>>>0,0)}
 function str(n){return [24,16,8,0].map(b=>(n>>>b)&255).join('.')}
 function privateIP(n){return (n>>>24)===10||(n>>>20)===0xac1||(n>>>16)===0xc0a8}
@@ -136,7 +137,7 @@ function readTitle(host,port){
   }catch{finish(null)}
  });
 }
-export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=false,vendor=null,macReason=null,webTitles=[]}={}){
+export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=false,vendor=null,macReason=null,webTitles=[],announcements=[]}={}){
  const n=String(hostname||'').toLowerCase().replace(/\.$/,'');
  const p=new Set(openPorts),has=(...ports)=>ports.some(x=>p.has(x));
  const evidence=[];
@@ -146,6 +147,8 @@ export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=fa
  if(openPorts.length)evidence.push(`Portas TCP abertas: ${openPorts.join(', ')}`);
  const webTypes=[...new Set(webTitles.map(productType).filter(t=>t!=='Não identificado'))];
  for(const title of webTitles)if(productType(title)!=='Não identificado')evidence.push(`Interface web: ${title}`);
+ const hints=mergeHints(announcements);
+ for(const h of hints)evidence.push(h.protocol+': '+h.detail);
  const result=(suggestion,confidence,reason)=>({suggestion,confidence,evidence:reason?[...evidence,reason]:evidence});
  if(isLocal)return result('Computador','Alta','Endereço de interface do computador que executa o monitor');
  if(isGateway)return result('Roteador / Access Point','Alta','Gateway IPv4 configurado no Windows; indica a função de rede, não o modelo físico');
@@ -158,6 +161,14 @@ export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=fa
  else if(p.has(53)&&has(80,443,22))add('Roteador / Access Point','DNS e administração; também podem existir em servidores');
  if(has(3389,5985)||(p.has(445)&&has(135,139)))add('Computador','Serviços compatíveis com computador Windows; pode ser servidor',p.has(445)&&has(135,139,3389,5985));
  if(has(9100,631,515))add('Impressora','Serviço compatível com impressão',p.has(9100)&&has(631,515));
+ const announcedTypes=[...new Set(hints.map(h=>h.type))];
+ if(announcedTypes.length>1)return result('Não identificado','Insuficiente','Anúncios locais indicam funções diferentes');
+ if(announcedTypes.length===1){
+  const type=announcedTypes[0],specific=hints.some(h=>h.confidence==='Média');
+  if((named!=='Não identificado'&&named!==type)||webTypes.some(w=>w!==type)||candidates.some(c=>c.type!==type&&c.strong))return result('Não identificado','Insuficiente','Anúncios e outras evidências são conflitantes');
+  const supported=webTypes.includes(type)||candidates.some(c=>c.type===type&&c.strong)||hints.some(h=>h.protocol==='ONVIF')&&vendorCategory(vendor)===type;
+  return result(type,supported&&specific?'Alta':specific?'Média':'Baixa','Tipo provável baseado em anúncio de serviço; não confirma o hardware');
+ }
  if(webTypes.length>1)return result('Não identificado','Insuficiente','Interfaces web indicam categorias diferentes');
  if(webTypes.length===1){
   const web=webTypes[0];
@@ -177,14 +188,39 @@ export function classifyDevice(hostname,openPorts=[],{isLocal=false,isGateway=fa
  return result('Não identificado','Insuficiente','Sem evidências específicas suficientes');
 }
 function tcpOpen(host,port,timeout=400){return new Promise(resolve=>{const socket=net.createConnection({host,port});let settled=false;const finish=value=>{if(settled)return;settled=true;socket.destroy();resolve(value)};socket.setTimeout(timeout);socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false));socket.once('timeout',()=>finish(false));})}
-async function fingerprintHost(host,hostname){
+function interfaceFor(host,ranges,selected){
+ try{
+  const n=ip(host);if(!privateIP(n))return null;
+  return ranges.filter(r=>!selected||r.address===selected).find(r=>{const s=subnet(r.address,r.netmask);return n>=s.start&&n<=s.end})||null;
+ }catch{return null}
+}
+export function announcementGroups(hosts,ranges,selected=null){
+ const groups=new Map();
+ for(const host of hosts){
+  const r=interfaceFor(host,ranges,selected);
+  // Virtual adapters are not included unless explicitly selected for this discovery.
+  if(!r||(!selected&&r.virtual))continue;
+  if(!groups.has(r.address))groups.set(r.address,new Set());
+  groups.get(r.address).add(host);
+ }
+ return groups;
+}
+async function gatherAnnouncements(hosts,ranges,enabled,selected=null){
+ const result=new Map();if(!enabled)return result;
+ for(const [address,allowed] of announcementGroups(hosts,ranges,selected)){
+  const found=await localAnnouncements(address,allowed);
+  for(const [host,hints] of found)result.set(host,mergeHints([...(result.get(host)||[]),...hints]));
+ }
+ return result;
+}
+async function fingerprintHost(host,localAddress){
  const isLocal=localRanges().some(r=>r.address===host);
- if(isLocal)return {isLocal,openPorts:[]};
- const results=await Promise.all(FINGERPRINT_PORTS.map(async port=>[port,await tcpOpen(host,port)]));
+ if(isLocal)return {isLocal,openPorts:[],netbiosHints:[]};
+ const [results,netbiosHints]=await Promise.all([Promise.all(FINGERPRINT_PORTS.map(async port=>[port,await tcpOpen(host,port)])),queryNetbios(host,localAddress)]);
  const openPorts=results.filter(([,open])=>open).map(([port])=>port);
  const webPorts=[80,443,8080,8000].filter(p=>openPorts.includes(p)).slice(0,2);
  const webTitles=(await Promise.all(webPorts.map(p=>readTitle(host,p)))).filter(Boolean);
- return {isLocal,openPorts,webTitles};
+ return {isLocal,openPorts,webTitles,netbiosHints};
 }
 export function enrichFingerprints(found,neighbors,gateways){
  const counts=new Map();
@@ -192,29 +228,35 @@ export function enrichFingerprints(found,neighbors,gateways){
  return found.map(f=>{
   const mac=neighbors.get(f.host)||null;
   const {vendor,reason}=macInfo(mac,{shared:(counts.get(mac)||0)>1});
-  const {isLocal,openPorts,webTitles=[],...base}=f;
-  return {...base,mac,vendor,openPorts,...classifyDevice(f.hostname,openPorts,{isLocal,isGateway:gateways.has(f.host),vendor,macReason:reason,webTitles})};
+  const {isLocal,openPorts,webTitles=[],netbiosHints=[],announcements=[],...base}=f;
+  const hints=mergeHints([...announcements,...netbiosHints]);
+  const protocols=[...new Set(hints.map(h=>h.protocol))];
+  return {...base,mac,vendor,openPorts,protocols,responded:Boolean(isLocal||f.via==='icmp'||openPorts.length||hints.length),...classifyDevice(f.hostname,openPorts,{isLocal,isGateway:gateways.has(f.host),vendor,macReason:reason,webTitles,announcements:hints})};
  });
 }
 async function resolveHostname(host){try{return (await new Resolver({timeout:800,tries:1}).reverse(host))[0]?.slice(0,253)||null}catch{return null}}
 async function neighborsMap(){return process.platform==='win32'?await new Promise(resolve=>execFile('arp',['-a'],{timeout:3000,windowsHide:true},(e,out)=>resolve(e?new Map():parseNeighbors(out)))):new Map()}
-export async function discover(cidr){
- const hosts=scanHosts(cidr),found=[];let index=0;
+export async function discover(cidr,{announcements=false,interfaceAddress=null}={}){
+ const ranges=localRanges();
+ const scope=interfaceAddress?ranges.filter(r=>r.address===interfaceAddress):ranges;
+ const hosts=scanHosts(cidr,scope),found=[];let index=0;
+ const selected=interfaceFor(hosts[0],scope,interfaceAddress)?.address||null;
+ const announced=gatherAnnouncements(hosts,scope,announcements,selected);
  await Promise.all(Array.from({length:8},async()=>{while(index<hosts.length){const host=hosts[index++],r=await probe({name:host,host,type:'icmp',group:'Descobertos'});if(r.status!=='offline')found.push({host,hostname:await resolveHostname(host),ms:r.ms})}}));
- const [initialNeighbors,gateways]=await Promise.all([neighborsMap(),localGateways()]);
+ const [initialNeighbors,gateways,hints]=await Promise.all([neighborsMap(),localGateways(),announced]);
  const seen=new Set(found.map(f=>f.host));
- const candidates=[...found.map(f=>({...f,via:'icmp'})),...hosts.filter(h=>!seen.has(h)&&initialNeighbors.has(h)).map(host=>({host,hostname:null,ms:null,via:'tcp'}))];
+ const candidates=[...found.map(f=>({...f,via:'icmp'})),...hosts.filter(h=>!seen.has(h)&&(initialNeighbors.has(h)||hints.has(h))).map(host=>({host,hostname:null,ms:null,via:hints.has(host)?'announcement':'tcp'}))];
  const enriched=[];
- for(let i=0;i<candidates.length;i+=4)enriched.push(...await Promise.all(candidates.slice(i,i+4).map(async f=>({...f,hostname:f.hostname||await resolveHostname(f.host),...await fingerprintHost(f.host,f.hostname)}))));
- const confirmed=enriched.filter(f=>f.via==='icmp'||f.openPorts.length);
+ for(let i=0;i<candidates.length;i+=4)enriched.push(...await Promise.all(candidates.slice(i,i+4).map(async f=>({...f,hostname:f.hostname||await resolveHostname(f.host),announcements:hints.get(f.host)||[],...await fingerprintHost(f.host,interfaceFor(f.host,scope,selected)?.address)}))));
+ const confirmed=enriched.filter(f=>f.via==='icmp'||f.openPorts.length||f.announcements.length||f.netbiosHints?.length).map(f=>({...f,via:f.via==='icmp'?'icmp':f.openPorts.length?'tcp':'announcement'}));
  const neighbors=await neighborsMap();
  return enrichFingerprints(confirmed,neighbors,gateways).sort((a,b)=>ip(a.host)-ip(b.host));
 }
-export async function identifyTargets(targets){
- const ranges=localRanges();
- const eligible=targets.filter(t=>{try{const n=ip(t.host);return privateIP(n)&&ranges.some(r=>((n&ip(r.netmask))>>>0)===((ip(r.address)&ip(r.netmask))>>>0))}catch{return false}});
+export async function identifyTargets(targets,{announcements=false}={}){
+ const ranges=localRanges(),eligible=targets.filter(t=>interfaceFor(t.host,ranges));
  const found=[];
- for(let i=0;i<eligible.length;i+=4)found.push(...await Promise.all(eligible.slice(i,i+4).map(async t=>{const hostname=await resolveHostname(t.host),fingerprint=await fingerprintHost(t.host,hostname);return {host:t.host,hostname,...fingerprint}})));
- const [neighbors,gateways]=await Promise.all([neighborsMap(),localGateways()]);
- return enrichFingerprints(found,neighbors,gateways);
+ const announced=gatherAnnouncements(eligible.map(t=>t.host),ranges,announcements);
+ for(let i=0;i<eligible.length;i+=4)found.push(...await Promise.all(eligible.slice(i,i+4).map(async t=>{const hostname=await resolveHostname(t.host),fingerprint=await fingerprintHost(t.host,interfaceFor(t.host,ranges)?.address);return {host:t.host,hostname,...fingerprint}})));
+ const [neighbors,gateways,hints]=await Promise.all([neighborsMap(),localGateways(),announced]);
+ return enrichFingerprints(found.map(f=>({...f,announcements:hints.get(f.host)||[]})),neighbors,gateways);
 }

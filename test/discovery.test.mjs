@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {scanHosts,parseNeighbors,suggestCategory,classifyDevice,macInfo,parseGateways,enrichFingerprints,describeRanges,parseDefaultRoutes,extractTitle} from '../discovery.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {scanHosts,parseNeighbors,suggestCategory,classifyDevice,macInfo,parseGateways,enrichFingerprints,describeRanges,parseDefaultRoutes,extractTitle,announcementGroups} from '../discovery.mjs';
 const ranges=[{address:'192.168.50.2',netmask:'255.255.255.0'}];
 test('bounded private subnet',()=>{assert.equal(scanHosts('192.168.50.0/24',ranges).length,254);assert.deepEqual(scanHosts('192.168.50.0/30',ranges),['192.168.50.1','192.168.50.2'])});
 test('reject broader or unrelated networks',()=>{for(const x of ['192.168.50.0/16','192.168.51.0/24','8.8.8.0/24','192.168.50.0/32'])assert.throws(()=>scanHosts(x,ranges))});
@@ -37,20 +37,20 @@ test('installed offline OUI database resolves known global prefix',()=>{
 });
 
 test('real /20 subnet and virtual interface are distinguished',()=>{
- const ranges=describeRanges({'vEthernet (Default Switch)':[ {family:'IPv4',internal:false,address:'172.23.192.1',netmask:'255.255.240.0'}], Ethernet:[{family:'IPv4',internal:false,address:'172.30.2.59',netmask:'255.255.240.0'}]});
+ const ranges=describeRanges({'vEthernet (Default Switch)':[ {family:'IPv4',internal:false,address:'172.22.192.1',netmask:'255.255.240.0'}], Ethernet:[{family:'IPv4',internal:false,address:'172.20.2.123',netmask:'255.255.240.0'}]});
  assert.equal(ranges[0].name,'Ethernet');
- assert.equal(ranges[0].cidr,'172.30.0.0/20');
+ assert.equal(ranges[0].cidr,'172.20.0.0/20');
  assert.equal(ranges[0].blocks.length,16);
- assert.equal(ranges[0].suggested,'172.30.2.0/24');
+ assert.equal(ranges[0].suggested,'172.20.2.0/24');
  assert.equal(ranges[1].virtual,true);
- const actual=scanHosts('172.30.2.0/24',ranges);
+ const actual=scanHosts('172.20.2.0/24',ranges);
  assert.equal(actual.length,256);
- assert.equal(actual[0],'172.30.2.0');
- assert.equal(actual.at(-1),'172.30.2.255');
- assert.equal(scanHosts('172.30.0.0/24',ranges)[0],'172.30.0.1');
- assert.equal(scanHosts('172.30.15.0/24',ranges).at(-1),'172.30.15.254');
- assert.throws(()=>scanHosts('172.30.16.0/24',ranges));
- assert.throws(()=>scanHosts('172.30.0.0/20',ranges));
+ assert.equal(actual[0],'172.20.2.0');
+ assert.equal(actual.at(-1),'172.20.2.255');
+ assert.equal(scanHosts('172.20.0.0/24',ranges)[0],'172.20.0.1');
+ assert.equal(scanHosts('172.20.15.0/24',ranges).at(-1),'172.20.15.254');
+ assert.throws(()=>scanHosts('172.20.16.0/24',ranges));
+ assert.throws(()=>scanHosts('172.20.0.0/20',ranges));
  assert.throws(()=>scanHosts('192.168.1.0/24',ranges));
 });
 test('small subnets and malformed masks do not expand scope',()=>{
@@ -61,7 +61,7 @@ test('small subnets and malformed masks do not expand scope',()=>{
 });
 
 test('localized Windows default route and RouterBOARD manufacturer',()=>{
- assert.deepEqual([...parseDefaultRoutes('  0.0.0.0  0.0.0.0  172.30.0.1  172.30.2.59  25\r\n  172.30.0.0  255.255.240.0  No vínculo  172.30.2.59  281')],['172.30.0.1']);
+ assert.deepEqual([...parseDefaultRoutes('  0.0.0.0  0.0.0.0  172.20.0.1  172.20.2.123  25\r\n  172.20.0.0  255.255.240.0  No vínculo  172.20.2.123  281')],['172.20.0.1']);
  assert.equal(classifyDevice(null,[],{vendor:'Routerboard.com'}).suggestion,'Roteador / Access Point');
  assert.equal(classifyDevice(null,[],{isGateway:true}).confidence,'Alta');
 });
@@ -71,4 +71,20 @@ test('only product-specific web hints classify; conflicting signals are unknown'
  assert.equal(classifyDevice(null,[80],{webTitles:['Hikvision IP Camera']}).suggestion,'Câmera');
  assert.equal(classifyDevice(null,[80],{webTitles:['Login']}).suggestion,'Não identificado');
  assert.equal(classifyDevice(null,[80,445,3389],{webTitles:['IP Camera']}).suggestion,'Não identificado');
+});
+
+test('service announcements improve identification and conflicts remain unresolved',()=>{
+ const camera={type:'Câmera',protocol:'ONVIF',detail:'Transmissor de vídeo',confidence:'Média'};
+ const printer={type:'Impressora',protocol:'mDNS',detail:'IPP',confidence:'Média'};
+ assert.equal(classifyDevice(null,[],{announcements:[camera]}).suggestion,'Câmera');
+ assert.equal(classifyDevice(null,[],{announcements:[camera]}).confidence,'Média');
+ assert.equal(classifyDevice(null,[],{announcements:[camera],vendor:'Hikvision'}).confidence,'Alta');
+ assert.equal(classifyDevice(null,[445,3389],{announcements:[camera]}).suggestion,'Não identificado');
+ assert.equal(classifyDevice(null,[],{announcements:[camera,printer]}).suggestion,'Não identificado');
+});
+test('multicast association stays on explicitly scoped local interfaces',()=>{
+ const local=[{address:'192.168.50.12',netmask:'255.255.255.0',virtual:false},{address:'10.10.10.2',netmask:'255.255.255.0',virtual:true}];
+ const hosts=['192.168.50.20','10.10.10.3','192.168.51.10','8.8.8.8'];
+ assert.deepEqual([...announcementGroups(hosts,local).entries()].map(([a,h])=>[a,[...h]]),[['192.168.50.12',['192.168.50.20']]]);
+ assert.deepEqual([...announcementGroups(hosts,local,'10.10.10.2').entries()].map(([a,h])=>[a,[...h]]),[['10.10.10.2',['10.10.10.3']]]);
 });

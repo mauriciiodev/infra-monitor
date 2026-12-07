@@ -2,7 +2,7 @@
 
 [![Checks](https://github.com/mauriciiodev/infra-monitor/actions/workflows/checks.yml/badge.svg)](https://github.com/mauriciiodev/infra-monitor/actions/workflows/checks.yml)
 
-Local infrastructure monitoring preview for authorized devices.
+Monitoramento local de infraestrutura para equipamentos autorizados. A versão 0.5.0 é a entrega de portfólio; veja as limitações e o instalador abaixo.
 
 ## Quick start (Node.js 22)
 ```sh
@@ -50,3 +50,11 @@ A lista de redes informa a interface, IP e CIDR reais. Interfaces possivelmente 
 
 ## v0.4.0 preview — Painel organizado e identificação
 Visão geral com filtros, descoberta, inventário, histórico e configurações em telas separadas. A rede física com rota padrão é priorizada; o usuário confirma cada bloco local autorizado. O tipo manual é preservado. Dados técnicos são recolhidos por padrão. A identificação usa DNS, MAC local, portas TCP, rota padrão do Windows e títulos HTTP(S) específicos do produto, quando disponíveis. Consultas HTTP são limitadas, sem login, redirecionamentos ou desativação da validação TLS. O cache ARP não comprova presença: candidatos sem ICMP só são incluídos se um serviço TCP responder. ONVIF, SNMP, descoberta roteada e validação manual em Windows permanecem pendentes. O limite de 100 alvos cadastrados permanece. Não se deve publicar dados da rede real.
+
+## v0.5.0 — Entrega de portfólio
+- Layout com visão geral, descoberta, inventário, histórico e configurações.
+- Identificação combina DNS, MAC/OUI offline, portas TCP, títulos web, gateway local, NetBIOS e anúncios de serviços.
+- Em **Visão geral**, marque **Incluir descoberta ampliada** apenas quando tiver autorização para consultar todo o segmento físico, depois clique em **Identificar dispositivos**. Em Descoberta, a mesma opção pode ser ativada para o segmento da interface escolhida. A opção vem desmarcada e o programa não faz descoberta ampliada automaticamente ao iniciar.
+- ONVIF identifica transmissores de vídeo (câmera ou encoder); mDNS encontra anúncios como IPP, impressão e multimídia; SSDP usa tipos de dispositivos UPnP; NetBIOS consulta nomes/serviços dos IPs locais cadastrados. Não se utilizam credenciais, streams de vídeo, painéis administrativos, ou URLs anunciadas. Multicast restrito ao enlace local, e respostas limitadas aos IPs autorizados. MACs privados, dispositivos sem resposta, VLANs e serviços desativados limitam o reconhecimento. Tipos conflitantes permanecem desconhecidos.
+- No inventário, escolha o tipo manualmente quando necessário e configure Ping/TCP/HTTP conforme um serviço autorizado. O estado de monitoramento corresponde ao teste escolhido, não à certeza de que o aparelho está desligado. Últimas respostas de identificação aparecem nos dados técnicos.
+- A instalação Windows é distribuída como artefato ZIP de GitHub Actions, contendo o EXE; não é assinada. Testes automatizados não substituem validação no ambiente real. SNMP, integração administrativa com roteadores e descoberta de outras redes roteadas não fazem parte desta entrega.

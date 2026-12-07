@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
-const desktop=Boolean(window.mini),categories=['Computador','Câmera','Roteador / Access Point','Equipamento de rede','Impressora','Servidor','Outro','Não identificado'];
+const desktop=Boolean(window.mini),categories=['Computador','Câmera','Roteador / Access Point','Equipamento de rede','Impressora','Servidor','Dispositivo multimídia','Outro','Não identificado'];
 const labels={online:'Online',offline:'Sem resposta',unstable:'Instável',pending:'Aguardando'};
-const iconMap={'Computador':'▣','Câmera':'◉','Roteador / Access Point':'⌁','Equipamento de rede':'⌁','Impressora':'▤','Servidor':'▥','Outro':'◇','Não identificado':'?'};
+const iconMap={'Computador':'▣','Câmera':'◉','Roteador / Access Point':'⌁','Equipamento de rede':'⌁','Impressora':'▤','Servidor':'▥','Dispositivo multimídia':'▧','Outro':'◇','Não identificado':'?'};
 let token='',targets=[],devices=[],networks=[],scanResults=[],refreshing=false,working=false,activeTab='dashboard',hasLoadedNetworks=false;
 let viewToken=new URLSearchParams(location.hash.slice(1)).get('view')||'';
 if(viewToken)history.replaceState(null,'',location.pathname);
@@ -15,7 +15,7 @@ async function api(path,options={}){
 }
 function effective(t){return t.manualCategory||t.suggestion||'Não identificado'}
 function confidence(t){return t.manualCategory?'Definido por você':effective(t)==='Não identificado'?'Sem evidência suficiente':t.confidence==='Alta'?'Confiança alta':t.confidence==='Média'?'Confiança média':'Possível identificação'}
-function categoryGroup(s){return ({'Câmera':'Câmeras','Computador':'Computadores','Roteador / Access Point':'Rede / Wi-Fi','Equipamento de rede':'Rede / Wi-Fi','Impressora':'Impressoras','Servidor':'Servidores'})[s]||'Descobertos'}
+function categoryGroup(s){return ({'Câmera':'Câmeras','Computador':'Computadores','Roteador / Access Point':'Rede / Wi-Fi','Equipamento de rede':'Rede / Wi-Fi','Impressora':'Impressoras','Servidor':'Servidores','Dispositivo multimídia':'Multimídia'})[s]||'Descobertos'}
 function categoryName(s,host){return ({'Câmera':'Câmera ','Computador':'PC ','Roteador / Access Point':'Rede ','Equipamento de rede':'Rede ','Impressora':'Impressora '})[s]?({'Câmera':'Câmera ','Computador':'PC ','Roteador / Access Point':'Rede ','Equipamento de rede':'Rede ','Impressora':'Impressora '})[s]+host.split('.').pop():host}
 function detailsFor(row,t){
  const detail=document.createElement('details');row.append(detail);node(detail,'summary','Dados técnicos');
@@ -24,7 +24,10 @@ function detailsFor(row,t){
  if(t.mac)node(detail,'p','MAC: '+t.mac);
  if(t.vendor)node(detail,'p','Fabricante: '+t.vendor);
  if(t.openPorts?.length)node(detail,'p','Portas observadas: '+t.openPorts.join(', '));
- if(t.lastIdentified)node(detail,'p','Última evidência: '+new Date(t.lastIdentified).toLocaleString('pt-BR'));
+ if(t.protocols?.length)node(detail,'p','Descoberto por: '+t.protocols.join(', '));
+ if(t.type)node(detail,'p','Teste de disponibilidade: '+(t.type==='icmp'?'Ping':t.type.toUpperCase()+(t.port?' · porta '+t.port:'')));
+ if(t.lastIdentified)node(detail,'p','Última classificação: '+new Date(t.lastIdentified).toLocaleString('pt-BR'));
+ if(t.lastResponse)node(detail,'p','Última resposta durante identificação: '+new Date(t.lastResponse).toLocaleString('pt-BR'));
  for(const item of (t.evidence||[]))node(detail,'p',item);
  if(t.manualCategory)node(detail,'p','Tipo automático: '+(t.suggestion||'Não identificado'));
  return detail;
@@ -91,7 +94,7 @@ async function refresh(){
 }
 function setWorking(v){
  working=v;
- for(const id of ['scanbtn','import','identify','inventory-identify','range','block','cidr','consent','selectall'])$(id).disabled=v;
+ for(const id of ['scanbtn','import','identify','inventory-identify','range','block','cidr','consent','selectall','extended-scan','extended-identify','extended-inventory'])$(id).disabled=v;
  for(const e of document.querySelectorAll('#add button,#editform button,#targets .actions button'))e.disabled=v;
 }
 async function withWork(fn,errorId){
@@ -122,14 +125,14 @@ for(const id of ['search','statusfilter','typefilter'])$(id).oninput=renderDevic
 $('inventorysearch').oninput=renderInventory;
 async function loadRanges(){
  const previous=networks[Number($('range').value)]?.address;
- networks=(await api('/api/networks')).filter(r=>r.blocks?.length).sort((a,b)=>Number(a.virtual)-Number(b.virtual));
+ networks=(await api('/api/networks')).filter(r=>r.blocks?.length).sort((a,b)=>Number(a.virtual)-Number(b.virtual)||Number(b.defaultRoute)-Number(a.defaultRoute));
  const select=$('range');select.replaceChildren();
  for(const [i,r] of networks.entries()){const o=node(select,'option',(r.virtual?'Virtual · ':'Rede local · ')+r.name+' — '+r.cidr);o.value=String(i)}
  const idx=previous?networks.findIndex(r=>r.address===previous):-1;select.value=String(idx>=0?idx:0);
  updateBlocks();hasLoadedNetworks=true;
 }
 function updateBlocks(){
- const r=$('range').value===''?null:networks[Number($('range').value)];const select=$('block');select.replaceChildren();$('consent').checked=false;
+ const r=$('range').value===''?null:networks[Number($('range').value)];const select=$('block');select.replaceChildren();$('consent').checked=false;$('extended-scan').checked=false;
  if(!r){$('cidr').value='';$('netinfo').textContent='Nenhuma rede local elegível.';return}
  for(const block of r.blocks){const o=node(select,'option',block);o.value=block}select.value=r.suggested;$('cidr').value=select.value;
  $('netinfo').textContent=r.address+' · '+r.blocks.length+' bloco(s) · '+(r.virtual?'Interface possivelmente virtual.':'Rede física provável. Comece pelo bloco sugerido.');
@@ -142,18 +145,18 @@ function renderFound(){
   const cb=document.createElement('input');cb.type='checkbox';cb.value=f.host;cb.setAttribute('aria-label','Selecionar '+f.host);cb.disabled=targets.some(t=>t.host===f.host);main.append(cb);
   const info=node(main,'div');node(info,'div',f.hostname||categoryName(effective(f),f.host),'device-name');node(info,'div',f.host,'device-sub');
   const type=node(main,'div','','type-info');node(type,'div',effective(f),'type-label');node(type,'div',confidence(f),'device-sub');
-  node(main,'span',cb.disabled?'Cadastrado':f.via==='tcp'?'Resposta TCP':'Respondeu','device-sub found-note');detailsFor(row,f);
+  node(main,'span',cb.disabled?'Cadastrado':f.via==='tcp'?'Resposta TCP':f.via==='announcement'?'Anúncio local':'Respondeu ao ping','device-sub found-note');detailsFor(row,f);
  }
  $('import').hidden=!scanResults.some(f=>!targets.some(t=>t.host===f.host));
 }
 $('scan').onsubmit=e=>{e.preventDefault();if(!$('consent').checked)return;withWork(async()=>{
  scanResults=[];renderFound();notice('scanstatus','Buscando na faixa '+$('cidr').value+' e analisando dispositivos. Isso pode levar alguns minutos.');
- try{scanResults=await api('/api/discover',{method:'POST',body:JSON.stringify({cidr:$('cidr').value,confirm:true})});renderFound();notice('scanstatus',scanResults.length+' dispositivos responderam. Selecione os que deseja monitorar.')}finally{$('consent').checked=false}
+ try{scanResults=await api('/api/discover',{method:'POST',body:JSON.stringify({cidr:$('cidr').value,confirm:true,interfaceAddress:networks[Number($('range').value)]?.address,announcements:$('extended-scan').checked,segmentAuthorized:$('extended-scan').checked})});renderFound();notice('scanstatus',scanResults.length+' dispositivos responderam. Selecione os que deseja monitorar.')}finally{$('consent').checked=false;$('extended-scan').checked=false}
 },'scanstatus')};
 $('selectall').onclick=()=>{for(const cb of $('found').querySelectorAll('input[type=checkbox]:not(:disabled)'))cb.checked=true};
 $('import').onclick=()=>withWork(async()=>{
  const selected=new Set([...$('found').querySelectorAll('input:checked')].map(x=>x.value));const existing=new Set(targets.map(t=>t.host));
- const added=scanResults.filter(f=>selected.has(f.host)&&!existing.has(f.host)).map(f=>({name:(f.hostname||categoryName(effective(f),f.host)).slice(0,100),host:f.host,group:categoryGroup(effective(f)),type:f.via==='tcp'&&f.openPorts?.length?'tcp':'icmp',...(f.via==='tcp'&&f.openPorts?.length?{port:f.openPorts[0]}:{}),hostname:f.hostname,mac:f.mac,vendor:f.vendor,suggestion:f.suggestion,confidence:f.confidence,evidence:f.evidence||[],openPorts:f.openPorts||[],lastIdentified:new Date().toISOString()}));
+ const added=scanResults.filter(f=>selected.has(f.host)&&!existing.has(f.host)).map(f=>({name:(f.hostname||categoryName(effective(f),f.host)).slice(0,100),host:f.host,group:categoryGroup(effective(f)),type:f.via==='tcp'&&f.openPorts?.length?'tcp':'icmp',...(f.via==='tcp'&&f.openPorts?.length?{port:f.openPorts[0]}:{}),hostname:f.hostname,mac:f.mac,vendor:f.vendor,suggestion:f.suggestion,confidence:f.confidence,evidence:f.evidence||[],openPorts:f.openPorts||[],protocols:f.protocols||[],lastIdentified:effective(f)!=='Não identificado'?new Date().toISOString():null,lastResponse:new Date().toISOString()}));
  if(!added.length)throw Error('Selecione pelo menos um dispositivo ainda não cadastrado.');
  await save([...targets,...added]);renderFound();notice('scanstatus',added.length+' dispositivos adicionados ao inventário.');
 },'scanstatus');
@@ -164,11 +167,12 @@ $('add').onsubmit=e=>{e.preventDefault();withWork(async()=>{
  const manualCategory=$('manualtype').value;const t={name:$('name').value.trim(),host,group:$('group').value.trim()||categoryGroup(manualCategory),type:$('type').value,...(manualCategory?{manualCategory}:{})};
  if(t.type!=='icmp')t.port=Number($('port').value);await save([...targets,t]);$('add').reset();$('type').onchange();notice('inventorystatus','Equipamento adicionado.');
 },'inventorystatus')};
+$('editprobe').onchange=()=>{$('editportfield').hidden=$('editprobe').value==='icmp';$('editport').required=$('editprobe').value!=='icmp'};
 function editTarget(host){
  const t=targets.find(x=>x.host===host);if(!t)return;
- const form=$('editform');$('editname').value=t.name;$('editgroup').value=t.group||'Descobertos';$('editmanualtype').value=t.manualCategory||'';form.hidden=false;
+ const form=$('editform');$('editname').value=t.name;$('editgroup').value=t.group||'Descobertos';$('editmanualtype').value=t.manualCategory||'';$('editprobe').value=t.type||'icmp';$('editport').value=t.port||'';$('editprobe').onchange();form.hidden=false;
  form.onsubmit=e=>{e.preventDefault();withWork(async()=>{
- const manualCategory=$('editmanualtype').value;await save(targets.map(x=>x.host===host?{...x,name:$('editname').value.trim(),group:$('editgroup').value.trim(),manualCategory}:x));form.hidden=true;notice('inventorystatus','Equipamento atualizado.');
+ const manualCategory=$('editmanualtype').value;await save(targets.map(x=>x.host===host?{...x,name:$('editname').value.trim(),group:$('editgroup').value.trim(),manualCategory,type:$('editprobe').value,port:$('editprobe').value==='icmp'?null:Number($('editport').value)}:x));form.hidden=true;notice('inventorystatus','Equipamento atualizado.');
  },'inventorystatus')};
  form.scrollIntoView({block:'nearest'});
 }
@@ -176,23 +180,25 @@ $('editcancel').onclick=()=>{$('editform').hidden=true};
 function identifyDevices(){
  if(!targets.length){notice(activeTab==='inventory'?'inventorystatus':'identifystatus','Adicione equipamentos primeiro na aba Descoberta.');return}
  const id=activeTab==='inventory'?'inventorystatus':'identifystatus';
+ const extended=$(activeTab==='inventory'?'extended-inventory':'extended-identify').checked;
  return withWork(async()=>{
-  notice(id,'Identificando equipamentos cadastrados na rede local...');
-  const info=await api('/api/identify',{method:'POST'});const map=new Map(info.map(x=>[x.host,x]));let identified=0,unknown=0;
+  notice(id,extended?'Identificando equipamentos e consultando anúncios locais autorizados...':'Identificando equipamentos cadastrados na rede local...');
+  const info=await api('/api/identify',{method:'POST',body:JSON.stringify({announcements:extended,segmentAuthorized:extended})});const map=new Map(info.map(x=>[x.host,x]));let identified=0,unknown=0,retained=0,skipped=0,noResponse=0;
   const next=targets.map(t=>{
-   const f=map.get(t.host);if(!f)return t;
+   const f=map.get(t.host);if(!f){skipped++;return t}
    const known=f.suggestion!=='Não identificado';
-   if(known||t.manualCategory)identified++;else unknown++;
+   if(!f.responded)noResponse++;
    const sameMac=!t.mac||!f.mac||t.mac===f.mac;
    // Do not replace a past classification solely because an offline device gave no evidence.
-   const noFreshEvidence=!f.hostname&&!f.vendor&&!f.openPorts?.length;
+   const noFreshEvidence=!f.responded&&!f.hostname&&!f.vendor&&!f.openPorts?.length;
    const keep=!known&&noFreshEvidence&&sameMac&&t.suggestion&&t.suggestion!=='Não identificado';
    const suggestion=keep?t.suggestion:f.suggestion;
+   if(t.manualCategory||known)identified++;else if(keep)retained++;else unknown++;
    const autoName=t.name===t.host||(t.suggestion&&t.name===categoryName(t.suggestion,t.host));
    const autoGroup=['Descobertos','Não identificado','Default','Rede'].includes(t.group)||(t.suggestion&&t.group===categoryGroup(t.suggestion));
-   return {...t,name:autoName&&!t.manualCategory?categoryName(suggestion,t.host):t.name,group:autoGroup&&!t.manualCategory?categoryGroup(suggestion):t.group,hostname:f.hostname||null,mac:f.mac||null,vendor:f.vendor||null,suggestion,confidence:keep?'Baixa':f.confidence,evidence:keep?['Identificação anterior; sem confirmação nesta consulta.']:f.evidence||[],openPorts:f.openPorts||[],lastIdentified:known?new Date().toISOString():t.lastIdentified||null};
+   return {...t,name:autoName&&!t.manualCategory?categoryName(suggestion,t.host):t.name,group:autoGroup&&!t.manualCategory?categoryGroup(suggestion):t.group,hostname:f.hostname||null,mac:f.mac||null,vendor:f.vendor||null,suggestion,confidence:keep?'Baixa':f.confidence,evidence:keep?['Identificação anterior; sem confirmação nesta consulta.']:f.evidence||[],openPorts:f.openPorts||[],protocols:keep?(t.protocols||[]):(f.protocols||[]),lastIdentified:known?new Date().toISOString():t.lastIdentified||null,lastResponse:f.responded?new Date().toISOString():t.lastResponse||null};
   });
-  await save(next);notice(id,identified+' identificados nesta consulta · '+unknown+' sem evidência suficiente. Os tipos manuais são preservados.');
+  await save(next);notice(id,identified+' com tipo definido · '+unknown+' sem evidência · '+retained+' classificação anterior preservada · '+noResponse+' sem resposta direta na identificação'+(skipped?' · '+skipped+' fora do escopo local':'')+'. Tipos manuais preservados.');
  },id);
 }
 $('identify').onclick=identifyDevices;$('inventory-identify').onclick=identifyDevices;
