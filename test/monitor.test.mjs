@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import net from 'node:net';import {validate,probe} from '../monitor.mjs';
+test('reject invalid targets',()=>{assert.throws(()=>validate({name:'x',type:'tcp',host:'-bad',port:80}));assert.throws(()=>validate({name:'x',type:'tcp',host:'localhost',port:0}))});
+test('local TCP probe',async()=>{const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));try{const result=await probe({name:'test',type:'tcp',host:'127.0.0.1',port:s.address().port});assert.notEqual(result.status,'offline')}finally{await new Promise(r=>s.close(r))}});
