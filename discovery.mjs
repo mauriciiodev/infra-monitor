@@ -10,8 +10,46 @@ import {probe} from './monitor.mjs';
 function ip(s){if(typeof s!=='string'||!/^\d{1,3}(\.\d{1,3}){3}$/.test(s))throw Error('IPv4 inválido');const a=s.split('.').map(Number);if(a.some(n=>n>255))throw Error('IPv4 inválido');return a.reduce((n,b)=>(n*256+b)>>>0,0)}
 function str(n){return [24,16,8,0].map(b=>(n>>>b)&255).join('.')}
 function privateIP(n){return (n>>>24)===10||(n>>>20)===0xac1||(n>>>16)===0xc0a8}
-export function localRanges(){return Object.values(networkInterfaces()).flat().filter(x=>x&&x.family==='IPv4'&&!x.internal&&privateIP(ip(x.address))).map(x=>({address:x.address,netmask:x.netmask,suggested:str(ip(x.address)&0xffffff00)+'/24'}))}
-export function scanHosts(cidr,ranges=localRanges()){const [address,prefix,...rest]=String(cidr).split('/');if(rest.length||!/^2[4-9]$|^30$/.test(prefix))throw Error('Use /24 até /30');const n=ip(address),size=2**(32-Number(prefix)),start=Math.floor(n/size)*size,end=start+size-1;if(!privateIP(start)||!privateIP(end)||!ranges.some(r=>{const mask=ip(r.netmask),base=(ip(r.address)&mask)>>>0;return ((start&mask)>>>0)===base&&((end&mask)>>>0)===base}))throw Error('Faixa fora da rede local privada');return Array.from({length:size-2},(_,i)=>str(start+i+1))}
+// Keep each explicit discovery request bounded to a single local block.
+function subnet(address,netmask){
+ const a=ip(address),mask=ip(netmask),prefix=Math.clz32((~mask)>>>0);
+ if(mask!==(prefix===0?0:(0xffffffff<<(32-prefix))>>>0))throw Error('Máscara inválida');
+ const size=2**(32-prefix),start=(a&mask)>>>0;
+ return {prefix,start,end:start+size-1};
+}
+export function describeRanges(interfaces){
+ const result=[];
+ for(const [name,entries] of Object.entries(interfaces)){
+  for(const x of entries||[]){
+   if(!x||x.family!=='IPv4'||x.internal)continue;
+   try{
+    const {prefix,start,end}=subnet(x.address,x.netmask);
+    if(!privateIP(start)||!privateIP(end))continue;
+    const virtual=/vethernet|hyper-v|virtual|vmware|vbox|docker|wsl|loopback|tun|tap|vpn/i.test(name);
+    const blockPrefix=Math.max(24,prefix),size=2**(32-blockPrefix);
+    const suggested=str(Math.floor(ip(x.address)/size)*size)+'/'+blockPrefix;
+    // Never enumerate very large address spaces in the UI.
+    const blocks=prefix>=20&&prefix<=30?Array.from({length:2**(blockPrefix-prefix)},(_,i)=>str(start+i*size)+'/'+blockPrefix):prefix<20?[suggested]:[];
+    result.push({name,address:x.address,netmask:x.netmask,cidr:str(start)+'/'+prefix,prefix,virtual,suggested,blocks});
+   }catch{}
+  }
+ }
+ return result.sort((a,b)=>Number(a.virtual)-Number(b.virtual)||a.name.localeCompare(b.name));
+}
+export function localRanges(){return describeRanges(networkInterfaces())}
+export function scanHosts(cidr,ranges=localRanges()){
+ const [address,prefix,...rest]=String(cidr).split('/');
+ if(rest.length||!/^2[4-9]$|^30$/.test(prefix))throw Error('Selecione um bloco /24 até /30 da rede local');
+ const n=ip(address),size=2**(32-Number(prefix)),start=Math.floor(n/size)*size,end=start+size-1;
+ const parent=ranges.map(r=>{try{return subnet(r.address,r.netmask)}catch{return null}}).filter(r=>r&&start>=r.start&&end<=r.end).sort((a,b)=>b.prefix-a.prefix)[0];
+ if(!privateIP(start)||!privateIP(end)||!parent)throw Error('Faixa fora da rede local privada');
+ // A /24 slice of a larger LAN is not a distinct subnet: its .0/.255
+ // may be valid hosts. Exclude only the actual LAN boundaries in this case.
+ const split=Number(prefix)===24&&parent.prefix<24;
+ const first=split?Math.max(start,parent.start+1):start+1;
+ const last=split?Math.min(end,parent.end-1):end-1;
+ return Array.from({length:Math.max(0,last-first+1)},(_,i)=>str(first+i));
+}
 export function parseNeighbors(output){const result=new Map();for(const line of output.split(/\r?\n/)){const m=line.match(/^\s*(\d+\.\d+\.\d+\.\d+)\s+([\da-f]{2}(?:[:-][\da-f]{2}){5})\s/i);if(m)result.set(m[1],m[2].toUpperCase().replace(/-/g,':'))}return result}
 // DNS names are hints, not proof of a device's physical role.
 function virtualName(name){
