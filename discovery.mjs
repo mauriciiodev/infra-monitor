@@ -22,3 +22,5 @@ export async function identifyTargets(targets){
  }
  return result;
 }
+
+export async function identifyTargets(targets){const ranges=localRanges();const eligible=targets.filter(t=>{try{const n=ip(t.host);return privateIP(n)&&ranges.some(r=>((n&ip(r.netmask))>>>0)===((ip(r.address)&ip(r.netmask))>>>0))}catch{return false}});const neighbors=process.platform==='win32'?await new Promise(resolve=>execFile('arp',['-a'],{timeout:3000,windowsHide:true},(e,out)=>resolve(e?new Map():parseNeighbors(out)))):new Map();const found=[];for(let i=0;i<eligible.length;i+=8){await Promise.all(eligible.slice(i,i+8).map(async t=>{let hostname=null;try{hostname=(await new Resolver({timeout:800,tries:1}).reverse(t.host))[0]?.slice(0,253)||null}catch{}found.push({host:t.host,hostname,mac:neighbors.get(t.host)||null,suggestion:suggestCategory(hostname)})}))}return found}
