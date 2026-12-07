@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, fix/device-identification]
-    paths: ['package.json','desktop/**','public/**','server.mjs','monitor.mjs','discovery.mjs','local-discovery.mjs','.github/workflows/installer.yml']
+    paths: ['package.json','desktop/**','public/**','server.mjs','monitor.mjs','discovery.mjs','local-discovery.mjs','.github/workflows/installer.yml','docs/release-v0.5.0.md']
 permissions:
   contents: read
 jobs:
@@ -34,3 +34,79 @@ jobs:
           name: Infra-Monitor-Windows
           path: dist/*.exe
           if-no-files-found: error
+
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Capture actual demo dashboard (synthetic data only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p demo-output
+          INFRA_DEMO=1 INFRA_PORT=8787 node server.mjs > /tmp/infra-monitor-demo.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl -fsS http://127.0.0.1:8787/api/status > /tmp/infra-status.json; then break; fi
+            sleep 1
+          done
+          node -e "const s=require('/tmp/infra-status.json'); if(s.demo!==true) process.exit(1)"
+          browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          "$browser" --headless --no-sandbox --disable-gpu --hide-scrollbars --window-size=1100,820 --virtual-time-budget=4000 --screenshot="$PWD/demo-output/infra-monitor-demo.png" http://127.0.0.1:8787/
+          test -s demo-output/infra-monitor-demo.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Infra-Monitor-Demo
+          path: demo-output/infra-monitor-demo.png
+          if-no-files-found: error
+
+  publish-preview:
+    needs: [build, demo]
+    if: ${{ always() && needs.build.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.repository == 'mauriciiodev/infra-monitor' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check release eligibility
+        id: eligible
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$(node -p 'require("./package.json").version')" != "0.5.0" ]]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif gh release view v0.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.eligible.outputs.publish == 'true'
+        with:
+          name: Infra-Monitor-Windows
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        if: steps.eligible.outputs.publish == 'true' && needs.demo.result == 'success'
+        with:
+          name: Infra-Monitor-Demo
+          path: release-assets
+      - name: Publish v0.5.0 as prerelease
+        if: steps.eligible.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s release-assets/Infra-Monitor-Setup-0.5.0.exe
+          assets=(release-assets/Infra-Monitor-Setup-0.5.0.exe)
+          if [[ -s release-assets/infra-monitor-demo.png ]]; then assets+=(release-assets/infra-monitor-demo.png); fi
+          gh release create v0.5.0 "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Infra Monitor 0.5.0 - Preview" --notes-file docs/release-v0.5.0.md
