@@ -10,3 +10,6 @@ Pendências: SNMP, bandeja, notificações nativas, acesso remoto seguro, cadast
 
 ## Etapa 03 — v0.2 preview
 Teste manual anterior confirmado pelo usuário: demo, expansão, autenticação e dois dispositivos reais online. Nenhum endereço real ou token registrado. Implementados servidor embutido, porta dinâmica, token de sessão automático, migração de configuração local, cadastro/remoção visual, janela sem moldura, bandeja, notificações e workflow NSIS. Build e execução da nova versão ainda não confirmados. Pendentes auditoria de dependências, descoberta autorizada, edição direta, gráficos, RTT real e validação de segurança/GUI.
+
+## Etapa 04 — v0.2.1
+Dependências diretas atualizadas e fixadas: Electron 45.6.1 e electron-builder 26.18.0. Ícone de bandeja gerado por bitmap. Instalador x64 com nome padronizado e auditoria npm preservada como artefato separado. Build, auditoria e execução no Windows ainda não confirmados.
