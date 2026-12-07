@@ -16,3 +16,6 @@ Dependências diretas atualizadas e fixadas: Electron 45.6.1 e electron-builder 
 
 ## Etapa 05 — v0.3 preview
 Cliente web local somente leitura com token de sessão separado; HTTPS remoto opcional mediante certificado e configuração administrativa. Descoberta ICMP autorizada por faixa privada local, /24–/30, oito verificações concorrentes, seleção visual de resultados e testes de limites. Nenhum endereço real registrado. Pendente validação do build, GUI, configuração remota visual e correção RTT.
+
+## Etapa 06 — v0.3.1
+Build e testes automatizados da v0.3.0 aprovados (workflow 47906354264). Adicionada resolução DNS reversa com timeout e fallback para IP. Nomes não são identificação verificada. Build da v0.3.1 e teste em rede real pendentes; HTTPS remoto ainda exige configuração administrativa.
