@@ -1,7 +1,7 @@
 {
   "name": "infra-monitor",
   "productName": "Infra Monitor",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -22,7 +22,8 @@
       "public/**",
       "server.mjs",
       "monitor.mjs",
-      "package.json"
+      "package.json",
+      "discovery.mjs"
     ],
     "win": {
       "target": [
