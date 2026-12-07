@@ -41,3 +41,6 @@ Native popups removed. Discovery shows reverse DNS, Windows ARP MAC when availab
 
 ## RTT correction
 ICMP latency uses reply RTT instead of process duration. Existing targets can be enriched via Identificar equipamentos cadastrados; custom names are preserved. DNS and MAC may be unavailable; older history is unchanged.
+
+## v0.3.5 preview — Gateway e fabricante offline
+A identificação consulta a configuração IPv4 do Windows e a base de fabricantes MAC incluída no aplicativo. MACs locais/multicast ou compartilhados entre vários IPs não são utilizados como evidência de fabricante. Um fabricante conhecido pode sugerir câmera ou equipamento de rede com confiança baixa, nunca confirmar modelo ou tipo físico. Nenhum MAC é enviado a serviços externos. A identificação continua restrita aos alvos locais autorizados; dispositivos sem evidência suficiente continuam não identificados. A consulta MAC pode usar a cache ARP, que não confirma presença atual. Validação na rede real e no Windows continua necessária.
