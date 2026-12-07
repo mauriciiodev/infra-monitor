@@ -1,7 +1,7 @@
 {
   "name": "infra-monitor",
   "productName": "Infra Monitor",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "type": "module",
   "main": "desktop/main.cjs",
@@ -42,5 +42,8 @@
       "createStartMenuShortcut": true
     },
     "artifactName": "Infra-Monitor-Setup-${version}.${ext}"
+  },
+  "dependencies": {
+    "mac-oui-lookup": "1.1.4"
   }
 }
