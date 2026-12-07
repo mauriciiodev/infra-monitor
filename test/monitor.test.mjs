@@ -1,3 +1,5 @@
-import test from 'node:test';import assert from 'node:assert/strict';import net from 'node:net';import {validate,probe} from '../monitor.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import net from 'node:net';import {validate,probe,parsePing} from '../monitor.mjs';
 test('reject invalid targets',()=>{assert.throws(()=>validate({name:'x',type:'tcp',host:'-bad',port:80}));assert.throws(()=>validate({name:'x',type:'tcp',host:'localhost',port:0}))});
 test('local TCP probe',async()=>{const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));try{const result=await probe({name:'test',type:'tcp',host:'127.0.0.1',port:s.address().port});assert.notEqual(result.status,'offline')}finally{await new Promise(r=>s.close(r))}});
+
+test('ICMP RTT excludes process overhead',()=>{assert.deepEqual(parsePing('Resposta de 192.168.50.1: bytes=32 tempo<1ms TTL=64',true),{ok:true,ms:0.5});assert.deepEqual(parsePing('Reply from 192.168.50.1: bytes=32 time=12ms TTL=64',true),{ok:true,ms:12});assert.deepEqual(parsePing('Reply from 192.168.50.1: Destination host unreachable.',true),{ok:false,ms:null});assert.deepEqual(parsePing('64 bytes from localhost: icmp_seq=1 ttl=64 time=0.123 ms'),{ok:true,ms:0.123})});
