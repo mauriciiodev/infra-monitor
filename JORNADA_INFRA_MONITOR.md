@@ -31,3 +31,6 @@ RTT ICMP extraído da resposta do ping; concorrência limitada a oito; identific
 
 ### Correção do build 0.3.3
 Workflow 47913262908 falhou em npm test por declaração duplicada de identifyTargets. Função consolidada no commit 865254dd91c08897c2d3b291ad81382f21dc0648. Nova validação pendente.
+
+## Etapa 09 — v0.3.4: identificação por sinais de rede
+Identificação combina DNS reverso com sondagens TCP limitadas de serviços típicos: RTSP/serviços de câmera, SMB/RDP/WinRM de Windows, serviços de gerenciamento de roteadores/APs e impressão. Categorias são estimativas, com evidências e confiança; portas web genéricas não bastam para adivinhar o tipo. A identificação roda automaticamente na abertura e após importar dispositivos, preservando nomes e grupos personalizados. Testes unitários adicionados para assinaturas e falsos positivos. OUI/MAC não é usado como tipo de dispositivo, pois fabricante não determina função. Build, testes e validação real pendentes.
